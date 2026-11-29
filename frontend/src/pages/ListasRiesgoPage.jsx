@@ -108,9 +108,8 @@ const ListasRiesgoPage = () => {
       <Card title={`Países de riesgo (${paises.length})`}>
         <div className="space-y-4">
           <p className="text-sm text-gray-600">
-            Se aplica por nacionalidad a los extranjeros, y por el país de
-            domicilio a las empresas extranjeras. La lista inicial es la del
-            GAFI (octubre de 2026) más Colombia, México, Perú y Nicaragua.
+            Extranjeros con nacionalidad de estos países y empresas domiciliadas
+            en ellos.
           </p>
           <div className="flex gap-2 max-w-md">
             <select
@@ -147,8 +146,7 @@ const ListasRiesgoPage = () => {
       <Card title={`Ciudades de riesgo (${ciudades.length})`}>
         <div className="space-y-4">
           <p className="text-sm text-gray-600">
-            Se compara con el cantón del domicilio en Ecuador (la ciudad es la
-            cabecera del cantón del mismo nombre).
+            Personas y empresas con domicilio en estas ciudades del Ecuador.
           </p>
           <div className="flex flex-wrap gap-2 max-w-2xl">
             <select
