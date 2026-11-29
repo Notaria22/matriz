@@ -30,6 +30,9 @@ class RegistrationToken(Base):
     nombre_compareciente = Column(String(200), nullable=True)
 
     usado = Column(Boolean, default=False, server_default="0", nullable=False)
+    # Intentos fallidos de confirmar la fecha de nacimiento para ver los datos precargados
+    intentos_verificacion = Column(Integer, default=0, server_default="0", nullable=False)
+    bloqueado = Column(Boolean, default=False, server_default="0", nullable=False)
     usado_en = Column(DateTime(timezone=True), nullable=True)
     expira_en = Column(DateTime(timezone=True), nullable=False)
 

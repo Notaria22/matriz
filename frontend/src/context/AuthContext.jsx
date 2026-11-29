@@ -73,6 +73,19 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const aceptarTerminos = async () => {
+    try {
+      const res = await apiFetch("/api/auth/terminos/aceptar", {
+        method: "POST",
+      });
+      if (!res.ok) return false;
+      setUser((u) => ({ ...u, terminos_pendientes: false }));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const logout = () => {
     Cookies.remove("token");
     setUser(null);
@@ -83,7 +96,9 @@ export const AuthProvider = ({ children }) => {
     loading,
     login,
     logout,
+    aceptarTerminos,
     isAuthenticated: !!user,
+    isColaborador: user?.rol === "colaborador",
     isAdmin: user?.rol === "admin",
     isNotaria: user?.rol === "notaria",
     isLexdata: user?.rol === "lexdata",

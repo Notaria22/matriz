@@ -1,14 +1,26 @@
-from fastapi import Depends, HTTPException, status
+import re
+
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from typing import List
 from app.database import get_db
 from app.models.system_user import SystemUser
 from app.utils.auth import decode_access_token
+from app.utils.terminos import VERSION_TERMINOS
 
 security = HTTPBearer()
 
+# Lo único que puede usar un colaborador (abogado externo): crear, ver y
+# eliminar sus links, y ver el formulario que llenó su cliente.
+RUTAS_COLABORADOR = re.compile(
+    r"^/api/(auth/.*|registro/generar-token|registro/tokens(/[^/]+(/registro)?)?)$"
+)
+MENSAJE_TERMINOS = "Debe aceptar los términos y condiciones de uso para continuar."
+
+
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db)
 ) -> SystemUser:
@@ -40,7 +52,15 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario no válido"
         )
-    
+
+    ruta = request.url.path
+    if user.rol.value == "colaborador" and not RUTAS_COLABORADOR.match(ruta):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Su usuario solo puede crear y enviar enlaces de registro."
+        )
+    if user.terminos_version != VERSION_TERMINOS and not ruta.startswith("/api/auth/"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MENSAJE_TERMINOS)
     return user
 
 def require_role(*allowed_roles: str):

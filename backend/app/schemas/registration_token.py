@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -59,6 +59,14 @@ class TokenInfo(BaseModel):
     tipo: Optional[str] = None
     documento: Optional[str] = None
     tipo_documento: Optional[str] = None
+    # Ya tiene datos guardados: puede cargarlos confirmando la fecha de nacimiento
+    precarga_disponible: bool = False
+    # Calificado con riesgo medio alto o mayor: la situación patrimonial es obligatoria
+    patrimonio_obligatorio: bool = False
+
+
+class VerificarPrecarga(BaseModel):
+    fecha_nacimiento: date
 
 
 class RegistrationTokenResponse(BaseModel):
@@ -75,6 +83,8 @@ class RegistrationTokenResponse(BaseModel):
     creado_en: datetime
     expira_en: datetime
     creado_por: Optional[str]  # username del empleado
+    # Links usados: calificación de riesgo vigente del titular (None: sin calificar)
+    riesgo_nivel: Optional[str] = None
 
     @field_validator("creado_en", "expira_en", "usado_en")
     @classmethod

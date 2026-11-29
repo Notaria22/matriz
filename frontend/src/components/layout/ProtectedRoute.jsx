@@ -1,5 +1,6 @@
-import { Navigate } from 'react-router';
-import { useAuth } from '../../context/AuthContext';
+import { Navigate } from "react-router";
+import { useAuth } from "../../context/AuthContext";
+import TerminosPage from "../../pages/TerminosPage";
 
 const ProtectedRoute = ({ children, allowedRoles = [] }) => {
   const { isAuthenticated, loading, user } = useAuth();
@@ -17,6 +18,15 @@ const ProtectedRoute = ({ children, allowedRoles = [] }) => {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (user?.terminos_pendientes) {
+    return <TerminosPage />;
+  }
+
+  // El colaborador solo usa el registro de clientes
+  if (user?.rol === "colaborador" && !allowedRoles.includes("colaborador")) {
+    return <Navigate to="/registro" replace />;
   }
 
   // Verificar roles si se especificaron

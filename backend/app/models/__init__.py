@@ -14,6 +14,7 @@ from app.models.minute import Minute, MinuteType
 from app.models.template import Template
 from app.models.access_log import AccessLog
 from app.models.contador_mensual import ContadorMensual
+from app.models.riesgo import AceptacionTerminos, CalificacionRiesgo, ListaRiesgo
 
 __all__ = [
     "SystemUser",
@@ -31,4 +32,7 @@ __all__ = [
     "Template",
     "AccessLog",
     "ContadorMensual",
+    "AceptacionTerminos",
+    "CalificacionRiesgo",
+    "ListaRiesgo",
 ]

@@ -66,7 +66,9 @@ const ComparecienteCard = ({ data, showPartner = false }) => {
             {data.gender === "masculino" ? "Masculino" : "Femenino"}
           </span>
           <span className="px-2 py-1 bg-purple-100 text-purple-800 text-xs font-medium rounded capitalize">
-            {data.maritalStatus?.replace("_", " ")}
+            {data.maritalStatus === "union_hecho"
+              ? "unión de hecho"
+              : data.maritalStatus?.replace("_", " ")}
           </span>
         </div>
       </div>

@@ -4,11 +4,12 @@ Persona jurídica (identidad).
 El representante legal es una persona de `parties`. Sus datos UAFE y los de la
 empresa van en `declaraciones_uafe`.
 """
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, false as sa_false
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, false as sa_false
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
 from app.database import Base
+from app.models.enums import NivelRiesgo, enum_column_type
 
 
 class Company(Base):
@@ -47,6 +48,12 @@ class Company(Base):
         index=True,
     )
     cargo_representante = Column(String(100), nullable=False)
+
+    # Calificación de riesgo vigente (el historial va en calificaciones_riesgo)
+    riesgo_nivel = Column(enum_column_type(NivelRiesgo, "nivel_riesgo"), nullable=True)
+    riesgo_observacion = Column(Text, nullable=True)
+    riesgo_calificado_por = Column(Integer, ForeignKey("system_users.id", ondelete="SET NULL"), nullable=True)
+    riesgo_calificado_en = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

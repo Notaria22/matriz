@@ -7,7 +7,7 @@ class SystemUserCreate(BaseModel):
     nombre: str = Field(..., min_length=3, max_length=100, description="Nombre completo")
     username: str = Field(..., min_length=3, max_length=100, description="Nombre de usuario único")
     password: str = Field(..., min_length=6, description="Contraseña (mínimo 6 caracteres)")
-    rol: str = Field(..., pattern="^(admin|notaria|lexdata)$", description="Rol del usuario")
+    rol: str = Field(..., pattern="^(admin|notaria|lexdata|colaborador)$", description="Rol del usuario")
     iniciales: Optional[str] = Field(None, max_length=10, description="Iniciales del usuario")  # 🔥 NUEVO
     
     @field_validator('username')
@@ -21,7 +21,7 @@ class SystemUserCreate(BaseModel):
 class SystemUserUpdate(BaseModel):
     nombre: Optional[str] = Field(None, min_length=3, max_length=100)
     password: Optional[str] = Field(None, min_length=6)
-    rol: Optional[str] = Field(None, pattern="^(admin|notaria|lexdata)$")
+    rol: Optional[str] = Field(None, pattern="^(admin|notaria|lexdata|colaborador)$")
     iniciales: Optional[str] = Field(None, max_length=10)  # 🔥 NUEVO
     activo: Optional[bool] = None
 
@@ -32,6 +32,7 @@ class SystemUserResponse(BaseModel):
     username: str
     rol: str
     iniciales: Optional[str] = None  # 🔥 NUEVO
+    terminos_pendientes: bool = False
     activo: bool
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -62,6 +63,7 @@ class UserData(BaseModel):
     username: str
     rol: str
     iniciales: Optional[str] = None  # 🔥 NUEVO
+    terminos_pendientes: bool = False
 
 # Schema para verify endpoint
 class VerifyResponse(BaseModel):

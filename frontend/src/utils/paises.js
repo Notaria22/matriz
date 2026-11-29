@@ -87,6 +87,7 @@ const PAISES = [
   "Islandia",
   "Islas Marshall",
   "Islas Salomón",
+  "Islas Vírgenes Británicas",
   "Israel",
   "Italia",
   "Jamaica",

@@ -1,11 +1,22 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { Card } from "../components/shared";
-import { FileText, FileEdit, History, Users } from "lucide-react";
+import { apiFetch } from "../config/api";
+import { FileText, FileEdit, History, Users, ShieldAlert } from "lucide-react";
 
 const HomePage = () => {
   const navigate = useNavigate();
   const { user, hasLexdataAccess, isAdmin } = useAuth();
+  // Formularios de mis enlaces (o que registré) que aún no tienen calificación
+  const [porCalificar, setPorCalificar] = useState(null);
+
+  useEffect(() => {
+    apiFetch("/api/riesgo/pendientes?mios=true&por_pagina=1")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => setPorCalificar(d ? d.total : null))
+      .catch(() => setPorCalificar(null));
+  }, []);
 
   const stats = [
     {
@@ -52,6 +63,24 @@ const HomePage = () => {
           Sistema de generación de matrices y minutas notariales
         </p>
       </div>
+
+      {porCalificar > 0 && (
+        <button
+          type="button"
+          onClick={() => navigate("/registro")}
+          className="w-full mb-6 p-4 flex items-center gap-3 bg-orange-50 border border-orange-200 rounded-lg text-left hover:bg-orange-100"
+        >
+          <ShieldAlert className="w-6 h-6 text-orange-600 shrink-0" />
+          <span className="text-sm text-orange-900">
+            Tiene <strong>{porCalificar}</strong>{" "}
+            {porCalificar === 1
+              ? "compareciente pendiente"
+              : "comparecientes pendientes"}{" "}
+            de calificación de riesgo. Vaya a Registro de Clientes → Por
+            calificar.
+          </span>
+        </button>
+      )}
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">

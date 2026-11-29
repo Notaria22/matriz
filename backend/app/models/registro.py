@@ -25,6 +25,8 @@ class Registro(Base):
     )
     registrado_por = Column(Integer, ForeignKey("system_users.id", ondelete="SET NULL"), nullable=True)
     fecha = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Cédula, pasaporte o RUC del titular del formulario (para buscar sus envíos)
+    documento_titular = Column(String(30), nullable=True, index=True)
 
     # Lo que se llenó, tal cual (sin el PDF de socios, que se guarda aparte)
     payload = Column(JSON, nullable=False)

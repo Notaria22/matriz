@@ -1,6 +1,12 @@
 import { Fragment } from "react";
 import { etiquetaActividad } from "../../utils/actividadesEconomicas";
 import {
+  FORMAS_PAGO,
+  PARENTESCOS,
+  ROLES_GRATUITOS,
+  ROLES_ONEROSOS,
+} from "../../utils/reglasRiesgo";
+import {
   CALIDADES_PARTICIPACION,
   CONDICIONES_JURIDICAS,
   MODALIDADES_SOCIOS,
@@ -40,8 +46,25 @@ const OPCIONES = {
     casado: "Casado/a",
     divorciado: "Divorciado/a",
     viudo: "Viudo/a",
+    union_hecho: "Unión de hecho",
   },
 };
+
+const tienePareja = (estado) => estado === "casado" || estado === "union_hecho";
+const parejaDe = (estado) =>
+  estado === "union_hecho" ? "conviviente" : "cónyuge";
+
+const formaPagoTexto = (pago) =>
+  Object.entries(pago || {})
+    .map(([f, monto]) =>
+      [FORMAS_PAGO.find((x) => x.valor === f)?.etiqueta || f, usd(monto)].join(
+        ": ",
+      ),
+    )
+    .join("; ");
+
+const parentescoTexto = (v) =>
+  PARENTESCOS.find((x) => x.valor === v)?.etiqueta || v;
 const opcion = (campo, v) => (vacio(v) ? "" : OPCIONES[campo]?.[v] || v);
 
 const nombreCompleto = (p) =>
@@ -79,7 +102,7 @@ const Bloque = ({ titulo, children }) => (
 // ─── Secciones del formulario ───────────────────────────────────────────────
 const Direccion = ({ d, p = "", titulo = "Dirección" }) =>
   d[`${p}reside_extranjero`] === true ? (
-    <Grupo titulo={`${titulo} (reside en el extranjero)`}>
+    <Grupo titulo={`${titulo} (domicilio en el extranjero)`}>
       <Campo etiqueta="País" valor={d[`${p}pais_residencia`]} />
       <Campo etiqueta="Ciudad" valor={d[`${p}ciudad_residencia`]} />
       <Campo etiqueta="Dirección" valor={d[`${p}direccion_extranjero`]} ancho />
@@ -139,7 +162,8 @@ const Patrimonio = ({ pat, quien = "DECLARANTE" }) => {
     <Grupo titulo={tituloPatrimonio(quien)}>
       {pat.compartida_con_conyuge && (
         <p className="col-span-2 text-xs text-gray-600 italic">
-          Comparte la situación patrimonial con su cónyuge.
+          Tiene sociedad conyugal con su cónyuge o conviviente: comparten la
+          situación patrimonial.
         </p>
       )}
       <Lista
@@ -240,15 +264,49 @@ const UAFE = ({
           }
           ancho
         />
-        {p !== "rep_" && rol !== "otro" && (
-          <Campo
-            etiqueta={
-              rol === "adquirente"
-                ? "Origen de los fondos con los que pagará el bien que adquiere"
-                : "Origen de los fondos con los que adquirió el bien que transfiere"
+        {p !== "rep_" && ROLES_ONEROSOS.includes(rol) && (
+          <>
+            <Campo
+              etiqueta={
+                rol === "adquirente"
+                  ? "Valor del bien que adquiere"
+                  : "Valor que pagó por el bien que transfiere"
+              }
+              valor={usd(d[`${p}valor_bien`])}
+            />
+            <Campo
+              etiqueta={rol === "adquirente" ? "Forma de pago" : "Cómo lo pagó"}
+              valor={formaPagoTexto(d[`${p}forma_pago`])}
+            />
+          </>
+        )}
+        {p !== "rep_" &&
+          rol &&
+          !ROLES_GRATUITOS.includes(rol) &&
+          rol !== "otro" && (
+            <Campo
+              etiqueta={
+                rol === "adquirente"
+                  ? "Origen de los fondos con los que pagará el bien que adquiere"
+                  : "Origen de los fondos con los que adquirió el bien que transfiere"
+              }
+              valor={d[`${p}origen_fondos`]}
+              ancho
+            />
+          )}
+        {p !== "rep_" && ROLES_GRATUITOS.includes(rol) && (
+          <Lista
+            titulo={
+              rol === "tradente_gratuito"
+                ? "Personas a las que dona el bien"
+                : "Personas que le donan el bien"
             }
-            valor={d[`${p}origen_fondos`]}
-            ancho
+            filas={d[`${p}donacion`]}
+            render={(x) =>
+              [x.nombres, x.documento, parentescoTexto(x.parentesco)]
+                .filter(Boolean)
+                .join(" — ")
+            }
           />
         )}
       </Grupo>
@@ -358,11 +416,15 @@ const Persona = ({
 );
 
 const ConyugeNoComparece = ({ d }) =>
-  d?.marital_status === "casado" && d?.conyugue_comparece === false ? (
-    <Bloque titulo="Cónyuge">
+  tienePareja(d?.marital_status) && d?.conyugue_comparece === false ? (
+    <Bloque
+      titulo={
+        parejaDe(d.marital_status) === "cónyuge" ? "Cónyuge" : "Conviviente"
+      }
+    >
       <Grupo>
         <Campo
-          etiqueta="El cónyuge no comparece en este trámite"
+          etiqueta={`El ${parejaDe(d.marital_status)} no comparece en este trámite`}
           valor="Sí"
           ancho
         />
@@ -558,8 +620,58 @@ const representadosDe = (payload) =>
         ]
       : [];
 
+// Motivos de riesgo que detectó el formulario, por persona (solo en pantalla)
+const alertasDe = (payload) => {
+  if (payload.tipo === "empresa") {
+    const e = payload.empresa || {};
+    return [[e.razon_social, e.motivos_patrimonio]];
+  }
+  const lista = [
+    [nombreCompleto(payload.titular), payload.titular?.motivos_patrimonio],
+    [nombreCompleto(payload.conyugue), payload.conyugue?.motivos_patrimonio],
+  ];
+  representadosDe(payload).forEach((r) => {
+    lista.push([
+      nombreCompleto(r.representado),
+      r.representado?.motivos_patrimonio,
+    ]);
+    lista.push([
+      nombreCompleto(r.conyugue_representado),
+      r.conyugue_representado?.motivos_patrimonio,
+    ]);
+  });
+  return lista;
+};
+
+const AlertasRiesgo = ({ registro }) => {
+  const textos = registro?.motivos_texto || {};
+  const filas = alertasDe(registro?.payload || {}).filter(
+    ([nombre, motivos]) => nombre && motivos?.length,
+  );
+  if (!filas.length) return null;
+  return (
+    <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-sm text-orange-900">
+      <p className="font-medium mb-1">
+        Alertas de riesgo (por eso se pidió la situación patrimonial):
+      </p>
+      <ul className="list-disc ml-5 space-y-0.5">
+        {filas.map(([nombre, motivos]) => (
+          <li key={nombre}>
+            <strong>{nombre}:</strong>{" "}
+            {motivos.map((m) => textos[m] || m).join("; ")}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
 // ─── Componente principal ───────────────────────────────────────────────────
-const VistaRegistro = ({ registro, imprimible = false }) => {
+const VistaRegistro = ({
+  registro,
+  imprimible = false,
+  mostrarAlertas = false,
+}) => {
   const payload = registro?.payload || {};
   const esEmpresa = payload.tipo === "empresa";
   const calidad = payload.calidad_participacion;
@@ -595,6 +707,8 @@ const VistaRegistro = ({ registro, imprimible = false }) => {
           ` el ${new Date(registro.fecha).toLocaleString("es-EC")}`}
       </p>
 
+      {mostrarAlertas && !imprimible && <AlertasRiesgo registro={registro} />}
+
       {esEmpresa ? (
         <Empresa e={payload.empresa || {}} />
       ) : (
@@ -626,15 +740,17 @@ const VistaRegistro = ({ registro, imprimible = false }) => {
 
           {payload.conyugue && !conyugeEsRepresentado && (
             <Persona
-              titulo="Datos del cónyuge"
+              titulo={`Datos del ${parejaDe(payload.titular?.marital_status)}`}
               d={payload.conyugue}
-              quien="CÓNYUGE DEL DECLARANTE"
+              quien={`${parejaDe(payload.titular?.marital_status).toUpperCase()} DEL DECLARANTE`}
               mostrarEstadoCivil={false}
             />
           )}
 
           {calidad === "propios_y_representando" && (
-            <Bloque titulo="¿Uno de sus representados es su cónyuge?">
+            <Bloque
+              titulo={`¿Uno de sus representados es su ${parejaDe(payload.titular?.marital_status)}?`}
+            >
               <Grupo>
                 <Campo
                   etiqueta="Respuesta"
@@ -646,7 +762,7 @@ const VistaRegistro = ({ registro, imprimible = false }) => {
 
           {conyugeEsRepresentado && payload.conyugue && (
             <Persona
-              titulo="Datos del Poderdante, Mandante, Representado (cónyuge)"
+              titulo={`Datos del Poderdante, Mandante, Representado (${parejaDe(payload.titular?.marital_status)})`}
               d={payload.conyugue}
               quien="REPRESENTADO"
               mostrarEstadoCivil={false}
@@ -669,9 +785,9 @@ const VistaRegistro = ({ registro, imprimible = false }) => {
                 <ConyugeNoComparece d={r.representado} />
                 {r.conyugue_representado && (
                   <Persona
-                    titulo={`Datos del cónyuge del Representado${numero}`}
+                    titulo={`Datos del ${parejaDe(r.representado?.marital_status)} del Representado${numero}`}
                     d={r.conyugue_representado}
-                    quien={`CÓNYUGE DEL REPRESENTADO${numero}`}
+                    quien={`${parejaDe(r.representado?.marital_status).toUpperCase()} DEL REPRESENTADO${numero}`}
                     mostrarEstadoCivil={false}
                   />
                 )}

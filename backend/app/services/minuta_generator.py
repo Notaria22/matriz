@@ -199,7 +199,7 @@ def agrupar_por_conyuges(personas):
 
         direccion = construir_direccion(persona)
 
-        if (persona.get('maritalStatus') == 'casado' and
+        if (persona.get('maritalStatus') in ('casado', 'union_hecho') and
                 persona.get('conyugueComparece', True) and
                 persona.get('partner') and
                 persona['partner'].get('documentNumber')):
@@ -283,7 +283,8 @@ def procesar_persona_data(persona, numero_global):
             'casado': 'casado',
             'divorciado': 'divorciado',
             'viudo': 'viudo',
-            'union_libre': 'unión libre'
+            'union_libre': 'unión libre',
+            'union_hecho': 'en unión de hecho',
         }
         estado_civil = estado_civil_map.get(marital_status, 'soltero')
 
@@ -299,7 +300,7 @@ def procesar_persona_data(persona, numero_global):
 
     # Procesar cónyuge si existe
     conyugue = None
-    if persona.get('partner') and estado_civil == 'casado':
+    if persona.get('partner') and estado_civil in ('casado', 'en unión de hecho'):
         partner = persona['partner']
         conyugue = {
             'nombres_completos': f"{partner.get('names', '')} {partner.get('lastNames', '')}".strip().upper(),

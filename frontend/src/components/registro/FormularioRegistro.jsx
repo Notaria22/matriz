@@ -2,6 +2,18 @@ import { useState, useEffect, useRef } from "react";
 import { ACTIVIDADES_ECONOMICAS } from "../../utils/actividadesEconomicas";
 import PAISES from "../../utils/paises";
 import {
+  FORMAS_PAGO,
+  NACIONALIDADES_FRECUENTES,
+  PARENTESCOS,
+  ROLES_GRATUITOS,
+  ROLES_ONEROSOS,
+  formaPagoDe,
+  motivosEmpresa,
+  motivosPersona,
+  normalizarNacionalidad,
+  useReglasRiesgo,
+} from "../../utils/reglasRiesgo";
+import {
   CONDICIONES_JURIDICAS,
   MODALIDADES_SOCIOS,
   ORIGENES_FONDOS,
@@ -81,6 +93,17 @@ const totalPatrimonio = (pat) => {
 
 const formatoUSD = (n) =>
   n.toLocaleString("es-EC", { style: "currency", currency: "USD" });
+
+// Casados y en unión de hecho tienen cónyuge o conviviente
+const tienePareja = (estado) => estado === "casado" || estado === "union_hecho";
+const parejaDe = (estado) =>
+  estado === "union_hecho" ? "conviviente" : "cónyuge";
+
+const personaDonacionInicial = () => ({
+  nombres: "",
+  documento: "",
+  parentesco: "",
+});
 
 const socioInicial = () => ({
   nombres: "",
@@ -185,6 +208,10 @@ const personaInicial = () => ({
   rol_tramite: "",
   rol_tramite_otro: "",
   origen_fondos: "",
+  valor_bien: "",
+  forma_pago_lista: [],
+  forma_pago_montos: {},
+  donacion: [],
   conyugue_comparece: true,
   razon_exclusion_conyugue: "",
   es_pep: "",
@@ -226,6 +253,10 @@ const empresaInicial = () => ({
   actividad_empresa: "",
   rol_tramite: "",
   rol_tramite_otro: "",
+  valor_bien: "",
+  forma_pago_lista: [],
+  forma_pago_montos: {},
+  donacion: [],
   origen_fondos_lista: [],
   origen_fondos_detalle: {},
   controlada_supercias: "",
@@ -331,6 +362,7 @@ const LIMITES = {
   entidad: 200,
   valor: 15,
   monto: 15,
+  valor_bien: 15,
 };
 
 const campoBase = (campo = "") =>
@@ -387,6 +419,11 @@ const REQUERIDOS = new Set([
   "descripcion",
   "entidad",
   "monto",
+  "valor_bien",
+  "forma_pago",
+  "donacion",
+  "parentesco",
+  "sociedad_conyugal",
 ]);
 const requerido = (campo) => REQUERIDOS.has(campoBase(campo)) || undefined;
 
@@ -401,8 +438,8 @@ const ETIQUETAS = {
   birth_date: "Fecha de nacimiento",
   email: "Correo electrónico",
   phone: "Teléfono",
-  reside_extranjero: "Lugar de residencia",
-  pais_residencia: "País de residencia",
+  reside_extranjero: "Lugar de domicilio",
+  pais_residencia: "País de domicilio",
   ciudad_residencia: "Ciudad",
   direccion_extranjero: "Dirección en el extranjero",
   pais_domicilio: "País de domicilio",
@@ -425,6 +462,14 @@ const ETIQUETAS = {
   rol_tramite: "Calidad en el trámite",
   rol_tramite_otro: "Forma en la que participa",
   origen_fondos: "Origen de los fondos",
+  valor_bien: "Valor del bien",
+  forma_pago: "Forma de pago",
+  forma_pago_efectivo: "Monto en efectivo",
+  forma_pago_transferencia: "Monto por transferencia",
+  forma_pago_cheque: "Monto en cheque",
+  forma_pago_credito: "Monto del crédito",
+  donacion: "Personas de la donación",
+  sociedad_conyugal: "Sociedad conyugal",
   es_pep: "¿Es PEP?",
   es_pep_indirecto: "¿Es pariente o colaborador de un PEP?",
   pep_nombre: "Nombre del PEP",
@@ -434,7 +479,8 @@ const ETIQUETAS = {
   pep_fecha_fin: "Fecha de fin del cargo",
   pep_grado_relacion: "Grado de relación",
   pep_relacion_tipo: "Relación con el PEP",
-  razon_exclusion_conyugue: "Razón de no comparecencia del cónyuge",
+  razon_exclusion_conyugue:
+    "Razón de no comparecencia del cónyuge o conviviente",
   ruc: "RUC / identificación fiscal",
   razon_social: "Razón social",
   actividad_empresa: "Actividad económica principal",
@@ -446,7 +492,7 @@ const ETIQUETAS = {
 };
 
 const SECCIONES = {
-  c_: "Cónyuge",
+  c_: "Cónyuge o conviviente",
   rep_: "Representante legal",
 };
 
@@ -456,7 +502,7 @@ const seccionDe = (prefijo) => {
   const n = (prefijo.match(/\d+/) || [])[0];
   if (n === undefined) return SECCIONES[prefijo];
   return prefijo.startsWith("cr")
-    ? `Cónyuge del representado ${Number(n) + 1}`
+    ? `Cónyuge o conviviente del representado ${Number(n) + 1}`
     : `Representado ${Number(n) + 1}`;
 };
 
@@ -682,7 +728,7 @@ const SeccionDireccion = ({
       {permiteExtranjero && (
         <div>
           <label className="requerido block text-sm font-medium text-gray-700 mb-1">
-            ¿Dónde reside?
+            ¿Dónde tiene su domicilio?
           </label>
           <div className="flex gap-3">
             {[
@@ -897,7 +943,7 @@ const SeccionDireccion = ({
 
 // Checkbox cónyuge no comparece
 const SeccionConyugue = ({ datos, onChange, errors, prefijo = "" }) => {
-  if (datos[`${prefijo}marital_status`] !== "casado") return null;
+  if (!tienePareja(datos[`${prefijo}marital_status`])) return null;
   return (
     <div className="border border-gray-200 rounded-lg overflow-hidden">
       <div className="bg-gray-50 px-4 py-3 border-b border-gray-200">
@@ -911,7 +957,8 @@ const SeccionConyugue = ({ datos, onChange, errors, prefijo = "" }) => {
             className="w-4 h-4 text-gray-600 rounded"
           />
           <span className="text-sm font-medium text-gray-700">
-            El cónyuge no comparece en este trámite.
+            El {parejaDe(datos[`${prefijo}marital_status`])} no comparece en
+            este trámite.
           </span>
         </label>
       </div>
@@ -2094,6 +2141,396 @@ const SeccionSocios = ({ datos, onChange, errors }) => {
   );
 };
 
+// Nacionalidad: lista con las más comunes primero (se guarda en minúsculas: "ecuatoriana")
+const SelectNacionalidad = ({ value, onChange, campo, errors }) => {
+  const reglas = useReglasRiesgo();
+  const todas = [...reglas.nacionalidades].sort((a, b) =>
+    a.nacionalidad.localeCompare(b.nacionalidad, "es"),
+  );
+  const frecuentes = NACIONALIDADES_FRECUENTES.filter((n) =>
+    todas.some((x) => x.nacionalidad === n),
+  );
+  const actual = (value || "").trim();
+  // Registros anteriores con la nacionalidad escrita a mano
+  const escritaAntes =
+    actual &&
+    !todas.some(
+      (x) =>
+        normalizarNacionalidad(x.nacionalidad) ===
+        normalizarNacionalidad(actual),
+    );
+  const elegido =
+    todas.find(
+      (x) =>
+        normalizarNacionalidad(x.nacionalidad) ===
+        normalizarNacionalidad(actual),
+    )?.nacionalidad || actual;
+  return (
+    <select
+      value={elegido}
+      onChange={(e) => onChange(e.target.value)}
+      className={inputClass(errors, campo)}
+      data-campo={campo}
+      data-requerido={requerido(campo)}
+    >
+      <option value="">Seleccione</option>
+      {escritaAntes && <option value={actual}>{actual}</option>}
+      <optgroup label="Más frecuentes">
+        {frecuentes.map((n) => (
+          <option key={`f-${n}`} value={n}>
+            {n}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="Todas">
+        {todas.map((x) => (
+          <option key={x.pais} value={x.nacionalidad}>
+            {x.nacionalidad} ({x.pais})
+          </option>
+        ))}
+      </optgroup>
+    </select>
+  );
+};
+
+const ROLES_PERSONA = [
+  {
+    v: "vendedor",
+    l: "TRADENTE/S – VENDEDOR/ES – CEDENTE/S – ADJUDICANTE/S - ACREEDORES - OTORGANTES",
+  },
+  {
+    v: "adquirente",
+    l: "ADQUIRIENTE/S – COMPRADOR/ES – CESIONARIO/S – ADJUDICATARIO/S - DEUDORES - BENEFICIARIOS",
+  },
+  { v: "tradente_gratuito", l: "TRADENTE/S A TÍTULO GRATUITO – DONANTE/S" },
+  {
+    v: "adquirente_gratuito",
+    l: "ADQUIRIENTE/S A TÍTULO GRATUITO – DONATARIO/S",
+  },
+  { v: "otro", l: "OTRA FORMA EN LA QUE PARTICIPA EN EL TRÁMITE" },
+];
+const ROLES_EMPRESA = [
+  {
+    v: "vendedor",
+    l: "TRADENTE – VENDEDORA – CEDENTE – ADJUDICANTE - ACREEDORA - OTORGANTE",
+  },
+  {
+    v: "adquirente",
+    l: "ADQUIRIENTE – COMPRADORA – CESIONARIA – ADJUDICATARIA - DEUDORA - BENEFICIARIA",
+  },
+  { v: "tradente_gratuito", l: "TRADENTE A TÍTULO GRATUITO – DONANTE" },
+  { v: "adquirente_gratuito", l: "ADQUIRIENTE A TÍTULO GRATUITO – DONATARIA" },
+  { v: "otro", l: "OTRA FORMA EN LA QUE PARTICIPA EN EL TRÁMITE" },
+];
+
+const errorDe = (errors, campo) =>
+  errors[campo] ? (
+    <p className="text-red-500 text-xs mt-1">{errors[campo]}</p>
+  ) : null;
+
+// Compraventa: valor del bien y cómo se paga (comprador) o cómo se pagó (vendedor)
+const SeccionPago = ({ datos, onChange, errors, prefijo = "", esEmpresa }) => {
+  const p = prefijo;
+  const compra = datos[`${p}rol_tramite`] === "adquirente";
+  const lista = datos[`${p}forma_pago_lista`] || [];
+  const montos = datos[`${p}forma_pago_montos`] || {};
+  const quien = esEmpresa ? "la empresa " : "";
+  const alternar = (f) =>
+    onChange(
+      `${p}forma_pago_lista`,
+      lista.includes(f) ? lista.filter((x) => x !== f) : [...lista, f],
+    );
+  return (
+    <div className="space-y-3">
+      <div>
+        <label className="requerido block text-sm font-medium text-gray-700 mb-1">
+          {compra
+            ? `Valor del bien que ${quien}va a adquirir (USD)`
+            : `¿Cuánto pagó ${quien}por el bien que va a transferir? (USD)`}
+        </label>
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          value={datos[`${p}valor_bien`] || ""}
+          onChange={(e) => onChange(`${p}valor_bien`, e.target.value)}
+          className={inputClass(errors, `${p}valor_bien`)}
+          data-campo={`${p}valor_bien`}
+          data-requerido={requerido(`${p}valor_bien`)}
+          maxLength={largoMax(`${p}valor_bien`)}
+          placeholder="Ej: 120000"
+        />
+        {errorDe(errors, `${p}valor_bien`)}
+      </div>
+      <div>
+        <label
+          className="requerido block text-sm font-medium text-gray-700 mb-1"
+          data-campo={`${p}forma_pago`}
+          data-requerido={requerido(`${p}forma_pago`)}
+        >
+          {compra
+            ? `¿Cómo ${esEmpresa ? "va a pagar la empresa" : "va a pagar"} el bien?`
+            : `¿Cómo ${esEmpresa ? "pagó la empresa" : "pagó"} el bien cuando lo adquirió?`}
+        </label>
+        <p className="text-xs text-gray-500 mb-2">Puede elegir más de una.</p>
+        <div
+          className={`space-y-2 p-3 border rounded-lg ${errors[`${p}forma_pago`] ? "border-red-400 bg-red-50" : "border-gray-300"}`}
+        >
+          {FORMAS_PAGO.map((f) => (
+            <div key={f.valor} className="space-y-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={lista.includes(f.valor)}
+                  onChange={() => alternar(f.valor)}
+                  className="w-4 h-4 rounded text-blue-600"
+                />
+                <span className="text-sm text-gray-700">{f.etiqueta}</span>
+              </label>
+              {lista.length > 1 && lista.includes(f.valor) && (
+                <div className="ml-6">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={montos[f.valor] || ""}
+                    onChange={(e) =>
+                      onChange(`${p}forma_pago_montos`, {
+                        ...montos,
+                        [f.valor]: e.target.value,
+                      })
+                    }
+                    className={inputClass(errors, `${p}forma_pago_${f.valor}`)}
+                    data-campo={`${p}forma_pago_${f.valor}`}
+                    placeholder="Monto en USD"
+                  />
+                  {errorDe(errors, `${p}forma_pago_${f.valor}`)}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        {errorDe(errors, `${p}forma_pago`)}
+      </div>
+    </div>
+  );
+};
+
+// Donación: a quién dona o quién le dona, y su parentesco
+const SeccionDonacion = ({ datos, onChange, errors, prefijo = "" }) => {
+  const p = prefijo;
+  const personas = datos[`${p}donacion`] || [];
+  const dona = datos[`${p}rol_tramite`] === "tradente_gratuito";
+  const guardar = (lista) => onChange(`${p}donacion`, lista);
+  const cambiar = (i, campo, valor) =>
+    guardar(personas.map((x, j) => (j === i ? { ...x, [campo]: valor } : x)));
+  return (
+    <div className="space-y-2">
+      <label
+        className="requerido block text-sm font-medium text-gray-700"
+        data-campo={`${p}donacion`}
+        data-requerido={requerido(`${p}donacion`)}
+      >
+        {dona ? "¿A quién dona el bien?" : "¿Quién le dona el bien?"}
+      </label>
+      {personas.map((x, i) => (
+        <div
+          key={i}
+          className="p-3 border border-gray-200 rounded-lg space-y-3 bg-white"
+        >
+          <div className="flex justify-between items-center">
+            <span className="text-xs font-medium text-gray-500">
+              Persona {i + 1}
+            </span>
+            <button
+              type="button"
+              onClick={() => guardar(personas.filter((_, j) => j !== i))}
+              className="text-xs text-red-600 hover:underline"
+            >
+              Quitar
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <label className="requerido block text-xs font-medium text-gray-700 mb-1">
+                Nombres y apellidos
+              </label>
+              <input
+                type="text"
+                value={x.nombres}
+                onChange={(e) =>
+                  cambiar(i, "nombres", e.target.value.toUpperCase())
+                }
+                className={inputClass(errors, `${p}donacion_${i}_nombres`)}
+                data-campo={`${p}donacion_${i}_nombres`}
+                maxLength={200}
+              />
+              {errorDe(errors, `${p}donacion_${i}_nombres`)}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Cédula o pasaporte (opcional)
+              </label>
+              <input
+                type="text"
+                value={x.documento}
+                onChange={(e) => cambiar(i, "documento", e.target.value)}
+                className={inputClass(errors, `${p}donacion_${i}_documento`)}
+                maxLength={20}
+              />
+            </div>
+            <div>
+              <label className="requerido block text-xs font-medium text-gray-700 mb-1">
+                Parentesco
+              </label>
+              <select
+                value={x.parentesco}
+                onChange={(e) => cambiar(i, "parentesco", e.target.value)}
+                className={inputClass(errors, `${p}donacion_${i}_parentesco`)}
+                data-campo={`${p}donacion_${i}_parentesco`}
+              >
+                <option value="">Seleccione</option>
+                {PARENTESCOS.map((o) => (
+                  <option key={o.valor} value={o.valor}>
+                    {o.etiqueta}
+                  </option>
+                ))}
+              </select>
+              {errorDe(errors, `${p}donacion_${i}_parentesco`)}
+            </div>
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => guardar([...personas, personaDonacionInicial()])}
+        className="px-3 py-1.5 text-sm border border-dashed border-blue-400 text-blue-700 rounded-lg hover:bg-blue-50"
+      >
+        + Agregar persona
+      </button>
+      {errorDe(errors, `${p}donacion`)}
+    </div>
+  );
+};
+
+// ¿En qué calidad participa? y lo que pide cada calidad
+const SeccionRol = ({
+  datos,
+  onChange,
+  errors,
+  prefijo = "",
+  esEmpresa = false,
+}) => {
+  const p = prefijo;
+  const rol = datos[`${p}rol_tramite`];
+  const labelOrigenFondos = esEmpresa
+    ? rol === "adquirente"
+      ? "Origen de los fondos con los que la empresa pagará el bien que adquiere"
+      : "Origen de los fondos con los que la empresa adquirió el bien que transfiere"
+    : rol === "adquirente"
+      ? "Origen de los fondos con los que pagará el bien que adquiere"
+      : "Origen de los fondos con los que adquirió el bien que transfiere";
+  return (
+    <div className="space-y-3">
+      <label className="requerido block text-sm font-medium text-gray-700">
+        {esEmpresa
+          ? "¿En qué calidad participa la empresa en el trámite?"
+          : "¿En qué calidad participa en el trámite?"}
+      </label>
+      <div className="flex flex-col gap-2" data-campo={`${p}rol_tramite`}>
+        {(esEmpresa ? ROLES_EMPRESA : ROLES_PERSONA).map(({ v, l }) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => onChange(`${p}rol_tramite`, v)}
+            className={`px-3 py-2 rounded-lg text-xs font-medium text-left ${rol === v ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      {errorDe(errors, `${p}rol_tramite`)}
+      {rol === "otro" && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Describa la forma en la que participa
+          </label>
+          <input
+            type="text"
+            value={datos[`${p}rol_tramite_otro`] || ""}
+            onChange={(e) => onChange(`${p}rol_tramite_otro`, e.target.value)}
+            className={inputClass(errors, `${p}rol_tramite_otro`)}
+            data-campo={`${p}rol_tramite_otro`}
+            data-requerido={requerido(`${p}rol_tramite_otro`)}
+            maxLength={200}
+            placeholder="Ej: Poderdante, mandante, fiador"
+          />
+          {errorDe(errors, `${p}rol_tramite_otro`)}
+        </div>
+      )}
+      {ROLES_ONEROSOS.includes(rol) && (
+        <>
+          <SeccionPago
+            datos={datos}
+            onChange={onChange}
+            errors={errors}
+            prefijo={p}
+            esEmpresa={esEmpresa}
+          />
+          <SeccionOrigenFondos
+            datos={datos}
+            onChange={onChange}
+            errors={errors}
+            prefijo={p}
+            label={labelOrigenFondos}
+          />
+        </>
+      )}
+      {ROLES_GRATUITOS.includes(rol) && (
+        <SeccionDonacion
+          datos={datos}
+          onChange={onChange}
+          errors={errors}
+          prefijo={p}
+        />
+      )}
+    </div>
+  );
+};
+
+// Sociedad conyugal entre los cónyuges o convivientes (comparten la situación patrimonial)
+const PreguntaSociedadConyugal = ({ valor, onElegir, conyugeDe, error }) => (
+  <div className="space-y-2 pt-2 border-t" data-campo="sociedad_conyugal">
+    <label className="requerido block text-sm font-medium text-gray-700">
+      ¿Tiene sociedad conyugal con su cónyuge o conviviente
+      {conyugeDe ? ` (${conyugeDe})` : ""}?
+    </label>
+    <div className="flex gap-3">
+      {[
+        [true, "Sí"],
+        [false, "No"],
+      ].map(([v, texto]) => (
+        <button
+          key={texto}
+          type="button"
+          onClick={() => onElegir(v)}
+          className={`px-4 py-2 rounded-lg text-sm font-medium ${valor === v ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
+        >
+          {texto}
+        </button>
+      ))}
+    </div>
+    {error && <p className="text-red-500 text-xs">{error}</p>}
+  </div>
+);
+
+const AvisoPatrimonioObligatorio = () => (
+  <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-sm text-amber-900">
+    La notaría calificó a este compareciente con riesgo medio alto o mayor: la
+    situación patrimonial es <strong>obligatoria</strong>.
+  </div>
+);
+
 const SeccionUAFE = ({
   datos,
   onChange,
@@ -2103,8 +2540,10 @@ const SeccionUAFE = ({
   esRepresentado = false,
   tituloFinanciero = "Información Financiera",
   patrimonioDe = "DECLARANTE",
-  compartePatrimonio = false,
-  onToggleComparte, // solo cónyuges: usar la situación patrimonial del otro
+  mostrarPatrimonio = false,
+  avisoPatrimonio = false,
+  sociedadConyugal = null, // solo cónyuges: true usa la situación patrimonial del otro
+  onSociedadConyugal,
   conyugeDe = "",
 }) => {
   const esPepDirecto = datos[`${prefijo}es_pep`] === "si";
@@ -2116,10 +2555,6 @@ const SeccionUAFE = ({
   const actEco = datos[`${prefijo}actividad_economica`];
   // El representante legal de una empresa no ve las opciones solo de personas
   const esRepresentanteEmpresa = prefijo === "rep_";
-  const labelOrigenFondos =
-    datos[`${prefijo}rol_tramite`] === "adquirente"
-      ? "Origen de los fondos con los que pagará el bien que adquiere"
-      : "Origen de los fondos con los que adquirió el bien que transfiere";
 
   return (
     <>
@@ -2233,75 +2668,12 @@ const SeccionUAFE = ({
       </div>
 
       {mostrarOrigenFondos && (
-        <div className="space-y-3">
-          <label className="requerido block text-sm font-medium text-gray-700">
-            ¿En qué calidad participa en el trámite?
-          </label>
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => onChange(`${prefijo}rol_tramite`, "vendedor")}
-              className={`px-3 py-2 rounded-lg text-xs font-medium text-left ${datos[`${prefijo}rol_tramite`] === "vendedor" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
-            >
-              TRADENTE/S – VENDEDOR/ES – DONANTE/S – CEDENTE/S – ADJUDICANTE/S -
-              ACREEDORES - OTORGANTES
-            </button>
-            <button
-              type="button"
-              onClick={() => onChange(`${prefijo}rol_tramite`, "adquirente")}
-              className={`px-3 py-2 rounded-lg text-xs font-medium text-left ${datos[`${prefijo}rol_tramite`] === "adquirente" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
-            >
-              ADQUIRIENTE/S – COMPRADOR/ES – DONATARIO/S – CESIONARIO/S –
-              ADJUDICATARIO/S - DEUDORES - BENEFICIARIOS
-            </button>
-            <button
-              type="button"
-              onClick={() => onChange(`${prefijo}rol_tramite`, "otro")}
-              className={`px-3 py-2 rounded-lg text-xs font-medium text-left ${datos[`${prefijo}rol_tramite`] === "otro" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
-            >
-              OTRA FORMA EN LA QUE PARTICIPA EN EL TRÁMITE
-            </button>
-          </div>
-          {errors[`${prefijo}rol_tramite`] && (
-            <p className="text-red-500 text-xs mt-1">
-              {errors[`${prefijo}rol_tramite`]}
-            </p>
-          )}
-          {datos[`${prefijo}rol_tramite`] === "otro" && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Describa la forma en la que participa
-              </label>
-              <input
-                type="text"
-                value={datos[`${prefijo}rol_tramite_otro`] || ""}
-                onChange={(e) =>
-                  onChange(`${prefijo}rol_tramite_otro`, e.target.value)
-                }
-                className={inputClass(errors, `${prefijo}rol_tramite_otro`)}
-                data-campo={`${prefijo}rol_tramite_otro`}
-                data-requerido={requerido(`${prefijo}rol_tramite_otro`)}
-                maxLength={200}
-                placeholder="Ej: Poderdante, mandante, fiador"
-              />
-              {errors[`${prefijo}rol_tramite_otro`] && (
-                <p className="text-red-500 text-xs mt-1">
-                  {errors[`${prefijo}rol_tramite_otro`]}
-                </p>
-              )}
-            </div>
-          )}
-          {datos[`${prefijo}rol_tramite`] &&
-            datos[`${prefijo}rol_tramite`] !== "otro" && (
-              <SeccionOrigenFondos
-                datos={datos}
-                onChange={onChange}
-                errors={errors}
-                prefijo={prefijo}
-                label={labelOrigenFondos}
-              />
-            )}
-        </div>
+        <SeccionRol
+          datos={datos}
+          onChange={onChange}
+          errors={errors}
+          prefijo={prefijo}
+        />
       )}
 
       {esRepresentanteEmpresa && (
@@ -2425,36 +2797,34 @@ const SeccionUAFE = ({
         </div>
       )}
 
-      {onToggleComparte !== undefined && (
-        <label className="flex items-center gap-2 cursor-pointer pt-2 border-t">
-          <input
-            type="checkbox"
-            checked={compartePatrimonio}
-            onChange={onToggleComparte}
-            className="w-4 h-4 rounded text-blue-600"
-          />
-          <span className="text-sm text-gray-700">
-            Comparte la situación patrimonial con su cónyuge
-            {conyugeDe ? ` (${conyugeDe})` : ""}
-          </span>
-        </label>
-      )}
-      {onToggleComparte !== undefined && compartePatrimonio ? (
-        <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg">
-          <p className="text-sm text-gray-500">
-            ✓ Usando la misma situación patrimonial
-            {conyugeDe ? ` de ${conyugeDe}` : " de su cónyuge"}
-          </p>
-        </div>
-      ) : (
-        <SeccionPatrimonio
-          datos={datos}
-          onChange={onChange}
-          errors={errors}
-          prefijo={prefijo}
-          de={esRepresentanteEmpresa ? "REPRESENTANTE LEGAL" : patrimonioDe}
+      {mostrarPatrimonio && avisoPatrimonio && <AvisoPatrimonioObligatorio />}
+      {mostrarPatrimonio && onSociedadConyugal !== undefined && (
+        <PreguntaSociedadConyugal
+          valor={sociedadConyugal}
+          onElegir={onSociedadConyugal}
+          conyugeDe={conyugeDe}
+          error={errors.sociedad_conyugal}
         />
       )}
+      {mostrarPatrimonio &&
+        (onSociedadConyugal !== undefined && sociedadConyugal === true ? (
+          <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg">
+            <p className="text-sm text-gray-500">
+              ✓ Usando la misma situación patrimonial
+              {conyugeDe ? ` de ${conyugeDe}` : " de su cónyuge o conviviente"}
+            </p>
+          </div>
+        ) : (
+          (onSociedadConyugal === undefined || sociedadConyugal === false) && (
+            <SeccionPatrimonio
+              datos={datos}
+              onChange={onChange}
+              errors={errors}
+              prefijo={prefijo}
+              de={esRepresentanteEmpresa ? "REPRESENTANTE LEGAL" : patrimonioDe}
+            />
+          )
+        ))}
     </>
   );
 };
@@ -2476,8 +2846,10 @@ const FormularioPersona = ({
   patrimonioDe = "DECLARANTE",
   prefijoErrores = "", // c_, r0_, cr0_: para ubicar el campo desde el resumen de errores
   encabezado = null,
-  compartePatrimonio = false,
-  onToggleComparte,
+  mostrarPatrimonio = false,
+  avisoPatrimonio = false,
+  sociedadConyugal = null,
+  onSociedadConyugal,
   conyugeDe = "",
 }) => (
   <div
@@ -2615,6 +2987,7 @@ const FormularioPersona = ({
             <option value="casado">Casado/a</option>
             <option value="divorciado">Divorciado/a</option>
             <option value="viudo">Viudo/a</option>
+            <option value="union_hecho">Unión de hecho</option>
           </select>
           {errors.marital_status && (
             <p className="text-red-500 text-xs mt-1">{errors.marital_status}</p>
@@ -2628,17 +3001,11 @@ const FormularioPersona = ({
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Nacionalidad
         </label>
-        <input
-          type="text"
+        <SelectNacionalidad
           value={datos.nationality}
-          onChange={(e) =>
-            onChange("nationality", e.target.value.toLowerCase())
-          }
-          className={inputClass(errors, "nationality")}
-          data-campo={"nationality"}
-          data-requerido={requerido("nationality")}
-          maxLength={largoMax("nationality")}
-          placeholder="ecuatoriana"
+          onChange={(v) => onChange("nationality", v)}
+          campo="nationality"
+          errors={errors}
         />
         {errors["nationality"] && (
           <p className="text-red-500 text-xs mt-1">{errors["nationality"]}</p>
@@ -2785,8 +3152,10 @@ const FormularioPersona = ({
       mostrarOrigenFondos={mostrarRolTramite}
       esRepresentado={esRepresentado}
       patrimonioDe={patrimonioDe}
-      compartePatrimonio={compartePatrimonio}
-      onToggleComparte={onToggleComparte}
+      mostrarPatrimonio={mostrarPatrimonio}
+      avisoPatrimonio={avisoPatrimonio}
+      sociedadConyugal={sociedadConyugal}
+      onSociedadConyugal={onSociedadConyugal}
       conyugeDe={conyugeDe}
     />
   </div>
@@ -2800,6 +3169,8 @@ const FormularioEmpresa = ({
   onChange,
   errors,
   documentoFijo = false,
+  mostrarPatrimonio = false,
+  avisoPatrimonio = false,
 }) => (
   <div className="bg-white rounded-xl shadow-sm p-6 space-y-4">
     <h2 className="font-semibold text-gray-800 text-lg border-b pb-2">
@@ -3017,77 +3388,17 @@ const FormularioEmpresa = ({
         )}
       </div>
     </div>
-    <div className="space-y-3">
-      <label className="requerido block text-sm font-medium text-gray-700">
-        ¿En qué calidad participa la empresa en el trámite?
-      </label>
-      <div className="flex flex-col gap-2">
-        {[
-          {
-            v: "vendedor",
-            l: "TRADENTE – VENDEDORA – DONANTE – CEDENTE – ADJUDICANTE - ACREEDORA - OTORGANTE",
-          },
-          {
-            v: "adquirente",
-            l: "ADQUIRIENTE – COMPRADORA – DONATARIA – CESIONARIA – ADJUDICATARIA - DEUDORA - BENEFICIARIA",
-          },
-          { v: "otro", l: "OTRA FORMA EN LA QUE PARTICIPA EN EL TRÁMITE" },
-        ].map(({ v, l }) => (
-          <button
-            key={v}
-            type="button"
-            onClick={() => onChange("rol_tramite", v)}
-            className={`px-3 py-2 rounded-lg text-xs font-medium text-left ${datos.rol_tramite === v ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
-          >
-            {l}
-          </button>
-        ))}
-      </div>
-      {errors.rol_tramite && (
-        <p className="text-red-500 text-xs mt-1">{errors.rol_tramite}</p>
-      )}
-      {datos.rol_tramite === "otro" && (
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Describa la forma en la que participa la empresa
-          </label>
-          <input
-            type="text"
-            value={datos.rol_tramite_otro || ""}
-            onChange={(e) => onChange("rol_tramite_otro", e.target.value)}
-            className={inputClass(errors, "rol_tramite_otro")}
-            data-campo="rol_tramite_otro"
-            maxLength={200}
-            placeholder="Ej: Poderdante, mandante, fiadora"
-          />
-          {errors.rol_tramite_otro && (
-            <p className="text-red-500 text-xs mt-1">
-              {errors.rol_tramite_otro}
-            </p>
-          )}
-        </div>
-      )}
-      {datos.rol_tramite && datos.rol_tramite !== "otro" && (
-        <SeccionOrigenFondos
-          datos={datos}
-          onChange={onChange}
-          errors={errors}
-          prefijo=""
-          label={
-            datos.rol_tramite === "adquirente"
-              ? "Origen de los fondos con los que la empresa pagará el bien que adquiere"
-              : "Origen de los fondos con los que la empresa adquirió el bien que transfiere"
-          }
-        />
-      )}
-    </div>
-    <SeccionPatrimonio
-      datos={datos}
-      onChange={onChange}
-      errors={errors}
-      esEmpresa
-      de="EMPRESA"
-    />
+    <SeccionRol datos={datos} onChange={onChange} errors={errors} esEmpresa />
+    {mostrarPatrimonio && avisoPatrimonio && <AvisoPatrimonioObligatorio />}
+    {mostrarPatrimonio && (
+      <SeccionPatrimonio
+        datos={datos}
+        onChange={onChange}
+        errors={errors}
+        esEmpresa
+        de="EMPRESA"
+      />
+    )}
     <SeccionSocios datos={datos} onChange={onChange} errors={errors} />
     <div className="border-t-2 border-blue-200 pt-4">
       <h2 className="font-semibold text-blue-900 text-lg mb-4">
@@ -3217,17 +3528,11 @@ const FormularioEmpresa = ({
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Nacionalidad
           </label>
-          <input
-            type="text"
+          <SelectNacionalidad
             value={datos.rep_nationality}
-            onChange={(e) =>
-              onChange("rep_nationality", e.target.value.toLowerCase())
-            }
-            className={inputClass(errors, "rep_nationality")}
-            data-campo={"rep_nationality"}
-            data-requerido={requerido("rep_nationality")}
-            maxLength={largoMax("rep_nationality")}
-            placeholder="ecuatoriana"
+            onChange={(v) => onChange("rep_nationality", v)}
+            campo="rep_nationality"
+            errors={errors}
           />
           {errors["rep_nationality"] && (
             <p className="text-red-500 text-xs mt-1">
@@ -3351,6 +3656,7 @@ const FormularioEmpresa = ({
         prefijo="rep_"
         mostrarOrigenFondos={false}
         tituloFinanciero="Información Financiera del Representante Legal"
+        mostrarPatrimonio={mostrarPatrimonio}
       />
     </div>
   </div>
@@ -3372,6 +3678,8 @@ const quitarCamposTemporales = (obj, p = "") => {
   delete copia[`${p}origen_fondos_detalle`];
   delete copia[`${p}origen_fondos_otros_check`];
   delete copia[`${p}origen_fondos_otros`];
+  delete copia[`${p}forma_pago_lista`];
+  delete copia[`${p}forma_pago_montos`];
   return copia;
 };
 
@@ -3384,11 +3692,24 @@ const prepararUAFE = (datos, p = "") => {
   const yaNoEjerce = tienePep && !!datos[`${p}pep_ya_no_ejerce`];
   const val = (campo) => datos[`${p}${campo}`] || null;
 
+  const rol = datos[`${p}rol_tramite`];
+  const oneroso = ROLES_ONEROSOS.includes(rol);
+  const gratuito = ROLES_GRATUITOS.includes(rol);
   return {
-    [`${p}origen_fondos`]:
-      datos[`${p}rol_tramite`] && datos[`${p}rol_tramite`] !== "otro"
-        ? construirOrigenFondosTexto(datos, p) || null
-        : null,
+    [`${p}origen_fondos`]: oneroso
+      ? construirOrigenFondosTexto(datos, p) || null
+      : null,
+    [`${p}valor_bien`]: oneroso ? datos[`${p}valor_bien`] || null : null,
+    [`${p}forma_pago`]: oneroso ? formaPagoDe(datos, p) : null,
+    [`${p}donacion`]: gratuito
+      ? (datos[`${p}donacion`] || [])
+          .map((x) => ({
+            nombres: (x.nombres || "").trim(),
+            documento: (x.documento || "").trim() || null,
+            parentesco: x.parentesco || null,
+          }))
+          .filter((x) => x.nombres || x.documento || x.parentesco)
+      : null,
     [`${p}rol_tramite_otro`]:
       datos[`${p}rol_tramite`] === "otro"
         ? (datos[`${p}rol_tramite_otro`] || "").trim() || null
@@ -3590,7 +3911,62 @@ const validarDatosPEP = (datos, p = "", esIndirecto = false) => {
   return e;
 };
 
-const validarUAFE = (datos, prefijo = "", validarOrigen = false) => {
+const validarPago = (datos, p = "") => {
+  const e = {};
+  const valor = parseFloat(datos[`${p}valor_bien`]);
+  if (!(valor > 0)) e[`${p}valor_bien`] = "Escriba el valor del bien.";
+  const lista = datos[`${p}forma_pago_lista`] || [];
+  if (lista.length === 0) {
+    e[`${p}forma_pago`] = "Seleccione cómo se paga el bien.";
+    return e;
+  }
+  if (lista.length > 1) {
+    const montos = datos[`${p}forma_pago_montos`] || {};
+    lista.forEach((f) => {
+      if (!(parseFloat(montos[f]) > 0))
+        e[`${p}forma_pago_${f}`] = "Escriba el monto.";
+    });
+    const suma = lista.reduce((t, f) => t + (parseFloat(montos[f]) || 0), 0);
+    if (valor > 0 && !Object.keys(e).length && Math.abs(suma - valor) > 1)
+      e[`${p}forma_pago`] =
+        "Los montos de la forma de pago deben sumar el valor del bien.";
+  }
+  return e;
+};
+
+const validarDonacion = (datos, p = "") => {
+  const e = {};
+  const personas = datos[`${p}donacion`] || [];
+  if (personas.length === 0) {
+    e[`${p}donacion`] = "Agregue al menos una persona.";
+    return e;
+  }
+  personas.forEach((x, i) => {
+    if ((x.nombres || "").trim().length < 3)
+      e[`${p}donacion_${i}_nombres`] = "Requerido";
+    if (!x.parentesco) e[`${p}donacion_${i}_parentesco`] = "Requerido";
+  });
+  return e;
+};
+
+// Calidad en el trámite: compraventa (pago y origen de fondos), donación u otra
+const validarRol = (datos, p = "") => {
+  const rol = datos[`${p}rol_tramite`];
+  if (!rol) return { [`${p}rol_tramite`]: "Requerido" };
+  if (rol === "otro")
+    return (datos[`${p}rol_tramite_otro`] || "").trim()
+      ? {}
+      : { [`${p}rol_tramite_otro`]: "Describa la forma en la que participa." };
+  if (ROLES_GRATUITOS.includes(rol)) return validarDonacion(datos, p);
+  return { ...validarOrigenFondos(datos, p), ...validarPago(datos, p) };
+};
+
+const validarUAFE = (
+  datos,
+  prefijo = "",
+  validarOrigen = false,
+  patrimonioObligatorio = false,
+) => {
   let e = {};
   const p = prefijo;
   if (!datos[`${p}actividad_economica`])
@@ -3601,13 +3977,7 @@ const validarUAFE = (datos, prefijo = "", validarOrigen = false) => {
   )
     e[`${p}actividad_economica_otra`] = "Especifique su actividad.";
   if (!datos[`${p}ingreso_mensual`]) e[`${p}ingreso_mensual`] = "Requerido";
-  if (validarOrigen) {
-    if (!datos[`${p}rol_tramite`]) e[`${p}rol_tramite`] = "Requerido";
-    else if (datos[`${p}rol_tramite`] === "otro") {
-      if (!(datos[`${p}rol_tramite_otro`] || "").trim())
-        e[`${p}rol_tramite_otro`] = "Describa la forma en la que participa.";
-    } else e = { ...e, ...validarOrigenFondos(datos, p) };
-  }
+  if (validarOrigen) e = { ...e, ...validarRol(datos, p) };
   if (!datos[`${p}es_pep`]) e[`${p}es_pep`] = "Requerido";
   if (datos[`${p}es_pep`] === "si")
     e = { ...e, ...validarDatosPEP(datos, p, false) };
@@ -3616,7 +3986,10 @@ const validarUAFE = (datos, prefijo = "", validarOrigen = false) => {
     if (datos[`${p}es_pep_indirecto`] === "si")
       e = { ...e, ...validarDatosPEP(datos, p, true) };
   }
-  return { ...e, ...validarPatrimonio(datos, p, p === "rep_") };
+  return {
+    ...e,
+    ...(patrimonioObligatorio ? validarPatrimonio(datos, p, true) : {}),
+  };
 };
 
 const validarSocios = (datos) => {
@@ -3662,7 +4035,7 @@ const validarSocios = (datos) => {
 // NIT, EIN, CIF...: letras, números, puntos y guiones
 const PATRON_ID_EXTRANJERA = /^[A-Z0-9][A-Z0-9.-]{1,28}[A-Z0-9]$/;
 
-const validarEmpresa = (datos) => {
+const validarEmpresa = (datos, patrimonioObligatorio = false) => {
   const e = {};
   const extranjera = datos.es_extranjera === true;
   if (!datos.ruc) e.ruc = "Requerido";
@@ -3691,24 +4064,25 @@ const validarEmpresa = (datos) => {
   if (!datos.actividad_empresa?.trim()) e.actividad_empresa = "Requerido";
   if (!datos.ingreso_mensual) e.ingreso_mensual = "Requerido";
   if (!datos.egreso_mensual) e.egreso_mensual = "Requerido";
-  if (!datos.rol_tramite) e.rol_tramite = "Requerido";
-  else if (
-    datos.rol_tramite === "otro" &&
-    !(datos.rol_tramite_otro || "").trim()
-  )
-    e.rol_tramite_otro = "Describa la forma en la que participa la empresa.";
-  const errorsOrigen =
-    datos.rol_tramite && datos.rol_tramite !== "otro"
-      ? validarOrigenFondos(datos, "")
-      : {};
+  const errorsOrigen = validarRol(datos, "");
+  if (errorsOrigen.rol_tramite_otro)
+    errorsOrigen.rol_tramite_otro =
+      "Describa la forma en la que participa la empresa.";
   const errorsSocios = validarSocios(datos);
-  const errorsPatrimonio = validarPatrimonio(datos, "", true);
+  const errorsPatrimonio = patrimonioObligatorio
+    ? validarPatrimonio(datos, "", true)
+    : {};
   const errorsRep = validarPersona(datos, "rep_");
   // La empresa exige número en la dirección del representante (backend)
   if (datos.rep_reside_extranjero !== true && !datos.rep_number_street)
     errorsRep.rep_number_street = "Requerido";
   if (!datos.rep_position) errorsRep.rep_position = "Requerido";
-  const errorsRepUAFE = validarUAFE(datos, "rep_", false);
+  const errorsRepUAFE = validarUAFE(
+    datos,
+    "rep_",
+    false,
+    patrimonioObligatorio,
+  );
   const formatoEmpresa = Object.fromEntries(
     Object.entries(validarFormato(datos, "")).filter(
       ([k]) => !k.startsWith("rep_"),
@@ -3778,6 +4152,32 @@ const IDENTIDAD_EMPRESA = [
   ),
 ];
 
+// Lo que también se precarga de la última declaración (el resto del trámite va vacío)
+const PRECARGA_UAFE = [
+  "actividad_economica",
+  "actividad_economica_otra",
+  "empresa_trabajo",
+  "ingreso_mensual",
+  "es_pep",
+  "es_pep_indirecto",
+  "pep_nombre",
+  "pep_institucion",
+  "pep_fecha_inicio",
+  "pep_cargo",
+  "pep_grado_relacion",
+  "pep_relacion_tipo",
+  "pep_ya_no_ejerce",
+  "pep_fecha_fin",
+];
+const PRECARGA_PERSONA = [...IDENTIDAD_PERSONA, ...PRECARGA_UAFE];
+const PRECARGA_EMPRESA = [
+  ...IDENTIDAD_EMPRESA,
+  "actividad_empresa",
+  "ingreso_mensual",
+  "egreso_mensual",
+  ...PRECARGA_UAFE.map((c) => `rep_${c}`),
+];
+
 const precargar = (base, datos, campos) => {
   if (!datos) return base;
   const r = { ...base };
@@ -3795,12 +4195,6 @@ const patrimonioCompartido = (pat) => {
   const limpio = limpiarPatrimonio(pat);
   return limpio ? { ...limpio, compartida_con_conyuge: true } : null;
 };
-const sinErroresPatrimonio = (errores, prefijo) =>
-  Object.fromEntries(
-    Object.entries(errores).filter(
-      ([k]) => !k.startsWith(`${prefijo}patrimonio`),
-    ),
-  );
 const nombreDe = (d) =>
   [d.names, d.last_names].filter((x) => (x || "").trim()).join(" ");
 
@@ -3810,7 +4204,7 @@ const representadoInicial = () => ({
   datos: personaInicial(),
   conyugue: personaInicial(),
   mismaDir: true,
-  compartePatrimonio: false,
+  sociedadConyugal: null,
 });
 
 const representadoVacio = (r) =>
@@ -3839,6 +4233,7 @@ const FormularioRegistro = ({
   encabezado = true, // logo y título de la notaría
   textoBoton = "Enviar mis datos",
   onCancelar = null,
+  patrimonioObligatorio = false, // calificado con riesgo medio alto o mayor
 }) => {
   const inicioRef = useRef(null);
   const [tipoRegistro, setTipoRegistro] = useState(tipo || "persona");
@@ -3848,7 +4243,7 @@ const FormularioRegistro = ({
     const base = precargar(
       personaInicial(),
       datosIniciales?.titular,
-      IDENTIDAD_PERSONA,
+      PRECARGA_PERSONA,
     );
     if (documento && tipo !== "empresa") {
       base.document_number = documento;
@@ -3860,7 +4255,7 @@ const FormularioRegistro = ({
     return base;
   });
   const [conyugue, setConyugue] = useState(() =>
-    precargar(personaInicial(), datosIniciales?.conyugue, IDENTIDAD_PERSONA),
+    precargar(personaInicial(), datosIniciales?.conyugue, PRECARGA_PERSONA),
   );
   const [representados, setRepresentados] = useState(() => [
     representadoInicial(),
@@ -3869,7 +4264,7 @@ const FormularioRegistro = ({
     const base = precargar(
       empresaInicial(),
       datosIniciales?.empresa,
-      IDENTIDAD_EMPRESA,
+      PRECARGA_EMPRESA,
     );
     if (documento && tipo === "empresa") {
       base.ruc = documento;
@@ -3879,7 +4274,8 @@ const FormularioRegistro = ({
     return base;
   });
   const [mismaDir, setMismaDir] = useState(!datosIniciales?.conyugue);
-  const [compartePatrimonio, setCompartePatrimonio] = useState(false);
+  const [sociedadConyugal, setSociedadConyugal] = useState(null);
+  const reglas = useReglasRiesgo();
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [aceptaPrivacidad, setAceptaPrivacidad] = useState(false);
@@ -3905,7 +4301,7 @@ const FormularioRegistro = ({
     }
   };
 
-  const esCasadoTitular = titular.marital_status === "casado";
+  const esCasadoTitular = tienePareja(titular.marital_status);
   const titularConyugueComparece = titular.conyugue_comparece !== false;
 
   // Sincronizar dirección del cónyuge del titular
@@ -3944,12 +4340,16 @@ const FormularioRegistro = ({
     setRepresentados((prev) =>
       prev.map((r, j) => (j === i ? { ...r, mismaDir: !r.mismaDir } : r)),
     );
-  const toggleComparteRepresentado = (i) =>
+  const elegirSociedadRepresentado = (i, valor) => {
     setRepresentados((prev) =>
-      prev.map((r, j) =>
-        j === i ? { ...r, compartePatrimonio: !r.compartePatrimonio } : r,
-      ),
+      prev.map((r, j) => (j === i ? { ...r, sociedadConyugal: valor } : r)),
     );
+    setErrors((prev) => ({ ...prev, [`cr${i}_sociedad_conyugal`]: "" }));
+  };
+  const elegirSociedadConyugal = (valor) => {
+    setSociedadConyugal(valor);
+    setErrors((prev) => ({ ...prev, c_sociedad_conyugal: "" }));
+  };
   const agregarRepresentado = () =>
     setRepresentados((prev) =>
       prev.length >= MAX_REPRESENTADOS
@@ -3974,6 +4374,37 @@ const FormularioRegistro = ({
   const minimoRepresentados = representaConyuge ? 0 : 1;
   const conyugeDelRepresentado = (r) =>
     r.mismaDir ? { ...r.conyugue, ...direccionDe(r.datos) } : r.conyugue;
+  // Situación patrimonial: solo en los casos de riesgo (o si el backend la pidió)
+  const conErrorPatrimonio = (p) =>
+    Object.keys(errors).some(
+      (k) => k.startsWith(`${p}patrimonio_`) && errors[k],
+    );
+  const pidePatrimonio = (motivos, p) =>
+    motivos.length > 0 || conErrorPatrimonio(p);
+  const patTitular = pidePatrimonio(
+    motivosPersona(titular, titular, reglas, patrimonioObligatorio),
+    "",
+  );
+  const patConyuge = pidePatrimonio(
+    motivosPersona(conyugue, representaConyuge ? conyugue : titular, reglas),
+    "c_",
+  );
+  const patRepresentado = (r) => motivosPersona(r.datos, r.datos, reglas);
+  const patDe = representados.map((r, i) => ({
+    r: pidePatrimonio(patRepresentado(r), `r${i}_`),
+    cr: pidePatrimonio(
+      motivosPersona(conyugeDelRepresentado(r), r.datos, reglas),
+      `cr${i}_`,
+    ),
+  }));
+  const patEmpresa = pidePatrimonio(
+    motivosEmpresa(empresa, reglas, patrimonioObligatorio),
+    "",
+  );
+  // La sociedad conyugal solo se pregunta si el otro también declara su patrimonio
+  const preguntaSociedad = patConyuge && patTitular;
+  const usaSociedad = preguntaSociedad && sociedadConyugal === true;
+
   const handleEmpresaChange = (field, value) => {
     setEmpresa((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: "" }));
@@ -3982,7 +4413,7 @@ const FormularioRegistro = ({
   const validar = () => {
     let e = {};
     if (tipoRegistro === "empresa") {
-      e = { ...e, ...validarEmpresa(empresa) };
+      e = { ...e, ...validarEmpresa(empresa, patEmpresa) };
     } else {
       if (!calidadParticipacion) e.calidadParticipacion = "Requerido";
 
@@ -3990,7 +4421,7 @@ const FormularioRegistro = ({
       e = { ...e, ...validarPersona(titular) };
       e = {
         ...e,
-        ...validarUAFE(titular, "", true),
+        ...validarUAFE(titular, "", true, patTitular),
       };
       if (
         calidadParticipacion === "propios_derechos" ||
@@ -4010,13 +4441,21 @@ const FormularioRegistro = ({
           // Si es uno de los representados, también declara su rol en el trámite
           const errC = {
             ...conPrefijo(validarPersona(conyugue), "c_"),
-            ...conPrefijo(validarUAFE(conyugue, "", representaConyuge), "c_"),
+            ...conPrefijo(
+              validarUAFE(
+                conyugue,
+                "",
+                representaConyuge,
+                patConyuge &&
+                  (preguntaSociedad ? sociedadConyugal === false : true),
+              ),
+              "c_",
+            ),
           };
           if (mismaDir) CAMPOS_DIRECCION.forEach((c) => delete errC[`c_${c}`]);
-          e = {
-            ...e,
-            ...(compartePatrimonio ? sinErroresPatrimonio(errC, "c_") : errC),
-          };
+          if (preguntaSociedad && sociedadConyugal === null)
+            errC.c_sociedad_conyugal = "Requerido";
+          e = { ...e, ...errC };
         }
       }
 
@@ -4038,26 +4477,30 @@ const FormularioRegistro = ({
           e = {
             ...e,
             ...conPrefijo(validarPersona(r.datos), `r${n}_`),
-            ...conPrefijo(validarUAFE(r.datos, "", true), `r${n}_`),
+            ...conPrefijo(validarUAFE(r.datos, "", true, patDe[n].r), `r${n}_`),
           };
           if (!r.datos.marital_status) e[`r${n}_marital_status`] = "Requerido";
           if (
-            r.datos.marital_status === "casado" &&
+            tienePareja(r.datos.marital_status) &&
             r.datos.conyugue_comparece !== false
           ) {
+            const pregunta = patDe[n].cr && patDe[n].r;
             const errCR = conPrefijo(
               {
                 ...validarPersona(conyugeDelRepresentado(r)),
-                ...validarUAFE(r.conyugue, "", false),
+                ...validarUAFE(
+                  r.conyugue,
+                  "",
+                  false,
+                  patDe[n].cr &&
+                    (pregunta ? r.sociedadConyugal === false : true),
+                ),
               },
               `cr${n}_`,
             );
-            e = {
-              ...e,
-              ...(r.compartePatrimonio
-                ? sinErroresPatrimonio(errCR, `cr${n}_`)
-                : errCR),
-            };
+            if (pregunta && r.sociedadConyugal === null)
+              errCR[`cr${n}_sociedad_conyugal`] = "Requerido";
+            e = { ...e, ...errCR };
           }
         });
         const docs = [
@@ -4123,17 +4566,13 @@ const FormularioRegistro = ({
         let empresaPrep = {
           ...vaciosANull(empresa),
           ...prepararUAFE(empresa, "rep_"),
+          ...prepararUAFE(empresa, ""),
           rep_rol_tramite: null,
           rep_origen_fondos: null,
-          patrimonio: limpiarPatrimonio(empresa.patrimonio),
-          origen_fondos:
-            empresa.rol_tramite && empresa.rol_tramite !== "otro"
-              ? construirOrigenFondosTexto(empresa, "") || null
-              : null,
-          rol_tramite_otro:
-            empresa.rol_tramite === "otro"
-              ? (empresa.rol_tramite_otro || "").trim() || null
-              : null,
+          rep_patrimonio: patEmpresa
+            ? limpiarPatrimonio(empresa.rep_patrimonio)
+            : null,
+          patrimonio: patEmpresa ? limpiarPatrimonio(empresa.patrimonio) : null,
           controlada_supercias: esControlada,
           socios_modalidad: modalidad,
           socios: sociosValidos,
@@ -4157,7 +4596,20 @@ const FormularioRegistro = ({
         };
       } else {
         const titularPrep = prepararPersona(titular, titular.es_pep);
+        if (!patTitular) titularPrep.patrimonio = null;
         let conyuguePrep = null;
+        const prepararConyuge = () => {
+          const c = {
+            ...prepararPersona(conyugue, conyugue.es_pep),
+            marital_status: titular.marital_status,
+            partner_document_number: titular.document_number,
+            sociedad_conyugal: preguntaSociedad ? sociedadConyugal : null,
+          };
+          if (!patConyuge) c.patrimonio = null;
+          else if (usaSociedad)
+            c.patrimonio = patrimonioCompartido(titular.patrimonio);
+          return c;
+        };
 
         if (
           (calidadParticipacion === "propios_derechos" ||
@@ -4166,15 +4618,7 @@ const FormularioRegistro = ({
           titularConyugueComparece
         ) {
           if (!representaConyuge) {
-            conyuguePrep = {
-              ...prepararPersona(conyugue, conyugue.es_pep),
-              marital_status: "casado",
-              partner_document_number: titular.document_number,
-            };
-            if (compartePatrimonio)
-              conyuguePrep.patrimonio = patrimonioCompartido(
-                titular.patrimonio,
-              );
+            conyuguePrep = prepararConyuge();
             titularPrep.partner_document_number = conyugue.document_number;
           }
         }
@@ -4186,31 +4630,27 @@ const FormularioRegistro = ({
         ) {
           if (representaConyuge) {
             // El cónyuge del titular es uno de los representados
-            conyuguePrep = {
-              ...prepararPersona(conyugue, conyugue.es_pep),
-              marital_status: "casado",
-              partner_document_number: titular.document_number,
-            };
-            if (compartePatrimonio)
-              conyuguePrep.patrimonio = patrimonioCompartido(
-                titular.patrimonio,
-              );
+            conyuguePrep = prepararConyuge();
             titularPrep.partner_document_number = conyugue.document_number;
           }
-          representadosPrep = representados.map((r) => {
+          representadosPrep = representados.map((r, i) => {
             const representadoPrep = prepararPersona(r.datos, r.datos.es_pep);
+            if (!patDe[i].r) representadoPrep.patrimonio = null;
             let conyugueRepresentadoPrep = null;
             if (
-              r.datos.marital_status === "casado" &&
+              tienePareja(r.datos.marital_status) &&
               r.datos.conyugue_comparece !== false
             ) {
               const conyugeR = conyugeDelRepresentado(r);
+              const pregunta = patDe[i].cr && patDe[i].r;
               conyugueRepresentadoPrep = {
                 ...prepararPersona(conyugeR, conyugeR.es_pep),
-                marital_status: "casado",
+                marital_status: r.datos.marital_status,
                 partner_document_number: r.datos.document_number,
+                sociedad_conyugal: pregunta ? r.sociedadConyugal : null,
               };
-              if (r.compartePatrimonio)
+              if (!patDe[i].cr) conyugueRepresentadoPrep.patrimonio = null;
+              else if (pregunta && r.sociedadConyugal === true)
                 conyugueRepresentadoPrep.patrimonio = patrimonioCompartido(
                   r.datos.patrimonio,
                 );
@@ -4475,6 +4915,8 @@ const FormularioRegistro = ({
                   documentoFijo={documentoFijo}
                   mostrarEstadoCivil={true}
                   mostrarRolTramite={true}
+                  mostrarPatrimonio={patTitular}
+                  avisoPatrimonio={patrimonioObligatorio}
                 />
               )}
 
@@ -4498,15 +4940,15 @@ const FormularioRegistro = ({
                   <div className="border-2 border-blue-200 rounded-xl overflow-hidden">
                     <div className="bg-blue-50 px-6 py-3 border-b border-blue-200">
                       <p className="text-sm font-medium text-blue-800">
-                        {" "}
-                        Como está casado/a, necesitamos también los datos de su
-                        cónyuge.
+                        {titular.marital_status === "union_hecho"
+                          ? "Como vive en unión de hecho, necesitamos también los datos de su conviviente."
+                          : "Como está casado/a, necesitamos también los datos de su cónyuge."}
                       </p>
                     </div>
                     <FormularioPersona
-                      titulo="Datos del cónyuge"
+                      titulo={`Datos del ${parejaDe(titular.marital_status)}`}
                       datos={conyugue}
-                      patrimonioDe="CÓNYUGE DEL DECLARANTE"
+                      patrimonioDe={`${parejaDe(titular.marital_status).toUpperCase()} DEL DECLARANTE`}
                       onChange={handleConyugueChange}
                       errors={erroresDe(errors, "c_")}
                       prefijoErrores="c_"
@@ -4514,9 +4956,10 @@ const FormularioRegistro = ({
                       mostrarRolTramite={false}
                       mismaDir={mismaDir}
                       onToggleMismaDir={() => setMismaDir((prev) => !prev)}
-                      compartePatrimonio={compartePatrimonio}
-                      onToggleComparte={() =>
-                        setCompartePatrimonio((prev) => !prev)
+                      mostrarPatrimonio={patConyuge}
+                      sociedadConyugal={sociedadConyugal}
+                      onSociedadConyugal={
+                        preguntaSociedad ? elegirSociedadConyugal : undefined
                       }
                       conyugeDe={nombreDe(titular)}
                     />
@@ -4528,7 +4971,8 @@ const FormularioRegistro = ({
                 esCasadoTitular && (
                   <div className="bg-white rounded-xl shadow-sm p-6 space-y-3">
                     <label className="requerido block text-sm font-medium text-gray-700">
-                      ¿Uno de sus representados es su cónyuge?
+                      ¿Uno de sus representados es su{" "}
+                      {parejaDe(titular.marital_status)}?
                     </label>
                     <div
                       className="flex gap-3"
@@ -4572,7 +5016,7 @@ const FormularioRegistro = ({
                     {representaConyuge && (
                       <div className="border-2 border-purple-200 rounded-xl overflow-hidden mt-4">
                         <FormularioPersona
-                          titulo="Datos del Poderdante, Mandante, Representado (cónyuge)"
+                          titulo={`Datos del Poderdante, Mandante, Representado (${parejaDe(titular.marital_status)})`}
                           datos={conyugue}
                           patrimonioDe="REPRESENTADO"
                           onChange={handleConyugueChange}
@@ -4583,9 +5027,12 @@ const FormularioRegistro = ({
                           esRepresentado={true}
                           mismaDir={mismaDir}
                           onToggleMismaDir={() => setMismaDir((prev) => !prev)}
-                          compartePatrimonio={compartePatrimonio}
-                          onToggleComparte={() =>
-                            setCompartePatrimonio((prev) => !prev)
+                          mostrarPatrimonio={patConyuge}
+                          sociedadConyugal={sociedadConyugal}
+                          onSociedadConyugal={
+                            preguntaSociedad
+                              ? elegirSociedadConyugal
+                              : undefined
                           }
                           conyugeDe={nombreDe(titular)}
                         />
@@ -4605,7 +5052,8 @@ const FormularioRegistro = ({
                     </p>
                   )}
                   {representados.map((r, i) => {
-                    const casado = r.datos.marital_status === "casado";
+                    const casado = tienePareja(r.datos.marital_status);
+                    const pareja = parejaDe(r.datos.marital_status);
                     const numero =
                       representados.length > 1 || representaConyuge
                         ? ` ${i + 1 + (representaConyuge ? 1 : 0)}`
@@ -4627,6 +5075,7 @@ const FormularioRegistro = ({
                           mostrarEstadoCivil={true}
                           mostrarRolTramite={true}
                           esRepresentado={true}
+                          mostrarPatrimonio={patDe[i].r}
                           encabezado={
                             representados.length > minimoRepresentados && (
                               <button
@@ -4657,9 +5106,9 @@ const FormularioRegistro = ({
                         {casado && r.datos.conyugue_comparece !== false && (
                           <div className="border-t-2 border-purple-200">
                             <FormularioPersona
-                              titulo={`Datos del cónyuge del Representado${numero}`}
+                              titulo={`Datos del ${pareja} del Representado${numero}`}
                               datos={conyugeDelRepresentado(r)}
-                              patrimonioDe={`CÓNYUGE DEL REPRESENTADO${numero}`}
+                              patrimonioDe={`${pareja.toUpperCase()} DEL REPRESENTADO${numero}`}
                               onChange={(f, v) =>
                                 cambiarRepresentado(i, "conyugue", f, v)
                               }
@@ -4671,9 +5120,12 @@ const FormularioRegistro = ({
                               onToggleMismaDir={() =>
                                 toggleMismaDirRepresentado(i)
                               }
-                              compartePatrimonio={r.compartePatrimonio}
-                              onToggleComparte={() =>
-                                toggleComparteRepresentado(i)
+                              mostrarPatrimonio={patDe[i].cr}
+                              sociedadConyugal={r.sociedadConyugal}
+                              onSociedadConyugal={
+                                patDe[i].cr && patDe[i].r
+                                  ? (v) => elegirSociedadRepresentado(i, v)
+                                  : undefined
                               }
                               conyugeDe={nombreDe(r.datos)}
                             />
@@ -4713,6 +5165,8 @@ const FormularioRegistro = ({
               onChange={handleEmpresaChange}
               errors={errors}
               documentoFijo={documentoFijo}
+              mostrarPatrimonio={patEmpresa}
+              avisoPatrimonio={patrimonioObligatorio}
             />
           )}
 

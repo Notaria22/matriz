@@ -8,6 +8,7 @@ import {
   FileEdit,
   LogOut,
   Link2,
+  ShieldAlert,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 
@@ -50,7 +51,13 @@ const Sidebar = () => {
       name: "Registro de Clientes",
       path: "/registro",
       icon: Link2,
-      roles: ["admin", "notaria", "lexdata"],
+      roles: ["admin", "notaria", "lexdata", "colaborador"],
+    },
+    {
+      name: "Listas de riesgo",
+      path: "/riesgo",
+      icon: ShieldAlert,
+      roles: ["admin"],
     },
     {
       name: "Gestión de Usuarios",

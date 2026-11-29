@@ -5,7 +5,14 @@ from decimal import Decimal
 
 import re
 
-from app.schemas.party import error_de_campos, errores_residencia, limpiar_telefono, normalizar_numero_casa
+from app.schemas.party import (
+    PATRON_ROL_TRAMITE,
+    error_de_campos,
+    errores_residencia,
+    errores_tramite,
+    limpiar_telefono,
+    normalizar_numero_casa,
+)
 
 
 # Identificación fiscal extranjera (NIT, EIN, CIF...): sin barras, para que sirva en las direcciones web
@@ -78,9 +85,17 @@ class CompanyBase(BaseModel):
     ingreso_mensual: Optional[Decimal] = None
     egreso_mensual: Optional[Decimal] = None
     actividad_empresa: Optional[str] = Field(None, max_length=200)
-    rol_tramite: Optional[str] = Field(None, pattern="^(vendedor|adquirente|otro)$")
+    rol_tramite: Optional[str] = Field(None, pattern=PATRON_ROL_TRAMITE)
     rol_tramite_otro: Optional[str] = Field(None, max_length=200)
     origen_fondos: Optional[str] = Field(None, max_length=3000)
+    valor_bien: Optional[Decimal] = Field(None, ge=0, le=Decimal("999999999999"))
+    forma_pago: Optional[dict[str, Any]] = None
+    donacion: Optional[list[Any]] = None
+    # Los calcula el backend según las reglas de riesgo
+    requiere_patrimonio: Optional[bool] = None
+    motivos_patrimonio: Optional[list[str]] = None
+    rep_requiere_patrimonio: Optional[bool] = None
+    rep_motivos_patrimonio: Optional[list[str]] = None
 
     # Socios / accionistas
     controlada_supercias: Optional[bool] = None
@@ -120,6 +135,9 @@ class CompanyBase(BaseModel):
             self.origen_fondos = None
         else:
             self.rol_tramite_otro = None
+        errores = errores_tramite(self)
+        if errores:
+            raise error_de_campos(errores)
         return self
 
     @model_validator(mode="after")

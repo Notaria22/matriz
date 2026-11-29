@@ -34,6 +34,7 @@ class MaritalStatus(enum.Enum):
     casado = "casado"
     divorciado = "divorciado"
     viudo = "viudo"
+    union_hecho = "union_hecho"
 
 
 class ActividadEconomica(enum.Enum):
@@ -69,6 +70,8 @@ class OrigenDeclaracion(enum.Enum):
 class RolTramite(enum.Enum):
     vendedor = "vendedor"
     adquirente = "adquirente"
+    tradente_gratuito = "tradente_gratuito"  # donante
+    adquirente_gratuito = "adquirente_gratuito"  # donatario
     otro = "otro"  # se describe en rol_tramite_otro
 
 
@@ -97,3 +100,13 @@ class EstadoRepresentacion(enum.Enum):
     pendiente = "pendiente"
     utilizada = "utilizada"
     expirada = "expirada"
+
+
+class NivelRiesgo(enum.Enum):
+    """Calificación de riesgo que el personal de la notaría asigna a un compareciente."""
+    bajo = "bajo"
+    medio_bajo = "medio_bajo"
+    medio = "medio"
+    medio_alto = "medio_alto"
+    alto = "alto"
+    muy_alto = "muy_alto"

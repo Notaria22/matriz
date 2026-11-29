@@ -35,6 +35,7 @@ const RegistroInterno = ({
     modo === "actualizar" || documentoInicial ? "cargando" : "documento",
   );
   const [datosIniciales, setDatosIniciales] = useState(null);
+  const [patrimonioObligatorio, setPatrimonioObligatorio] = useState(false);
   const [error, setError] = useState("");
   const [yaExiste, setYaExiste] = useState(false);
 
@@ -74,12 +75,22 @@ const RegistroInterno = ({
           setPaso("error");
           return;
         }
-        const data = await res.json();
+        // Identidad, actividad y PEP ya llenos; lo del trámite va vacío
+        const pre = await apiFetch(
+          `/api/registro/precarga/${tipo}/${encodeURIComponent(limpio)}`,
+        );
+        if (!pre.ok) {
+          setError(await leerError(pre, "No se pudieron cargar los datos."));
+          setPaso("error");
+          return;
+        }
+        const data = await pre.json();
         setDocumento(limpio);
+        setPatrimonioObligatorio(!!data.patrimonio_obligatorio);
         setDatosIniciales(
           esEmpresa
-            ? { empresa: data }
-            : { titular: data, conyugue: data.partner || null },
+            ? { empresa: data.empresa }
+            : { titular: data.titular, conyugue: data.conyugue || null },
         );
         setPaso("formulario");
       }
@@ -248,6 +259,7 @@ const RegistroInterno = ({
       tipoDocumento={modo === "nuevo" ? tipoDocumento : null}
       documentoFijo
       datosIniciales={datosIniciales}
+      patrimonioObligatorio={patrimonioObligatorio}
       encabezado={false}
       textoBoton={modo === "actualizar" ? "Guardar actualización" : "Guardar"}
       onEnviar={enviar}

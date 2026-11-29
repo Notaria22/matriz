@@ -4,6 +4,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services import comparecientes as svc
 from app.config import settings
+from app.models.representation import Representacion
+from app.schemas.party import ESTADOS_CON_PAREJA
+from datetime import datetime, timedelta, timezone
 import logging
 
 router = APIRouter(prefix="/api/public/uafe", tags=["uafe"])
@@ -28,9 +31,28 @@ def verificar_api_key(api_key: str = Security(API_KEY_HEADER)):
     return api_key
 
 
-def _uafe_persona(decl) -> dict:
+ECUADOR = timezone(timedelta(hours=-5))
+
+
+def _hora_ecuador(valor):
+    """Las fechas se guardan en UTC sin zona; hacia afuera van en hora de Ecuador (-05:00)."""
+    if not valor:
+        return valor
+    fecha = datetime.fromisoformat(valor) if isinstance(valor, str) else valor
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    return fecha.astimezone(ECUADOR).isoformat()
+
+
+def _declaracion(decl) -> dict:
+    d = svc.serializar_declaracion(decl)
+    d["fecha"] = _hora_ecuador(d.get("fecha"))
+    return d
+
+
+def _uafe_persona(decl, tiene_pareja: bool = True) -> dict:
     """Bloque "uafe" de una persona, con el mismo formato que antes del refactor."""
-    d = svc.serializar_declaracion(decl) if decl else {}
+    d = _declaracion(decl) if decl else {}
     campos = [
         "actividad_economica", "actividad_economica_otra", "empresa_trabajo",
         "ingreso_mensual", "origen_fondos",
@@ -38,11 +60,47 @@ def _uafe_persona(decl) -> dict:
         "pep_fecha_inicio", "pep_grado_relacion", "pep_relacion_tipo", "pep_ya_no_ejerce",
         "pep_fecha_fin", "situacion_patrimonial", "rol_tramite", "rol_tramite_otro", "calidad_participacion",
         "conyugue_comparece", "razon_exclusion_conyugue",
+        "valor_bien", "forma_pago", "donacion", "requiere_patrimonio", "motivos_patrimonio",
     ]
     bloque = {c: d.get(c) for c in campos}
+    if not tiene_pareja:
+        # Sin cónyuge ni conviviente no hay nadie que comparezca con él
+        bloque["conyugue_comparece"] = None
+        bloque["razon_exclusion_conyugue"] = None
     bloque["pep_anios_trabajo"] = None  # campo retirado; se conserva la llave
     bloque["fecha_declaracion"] = d.get("fecha")
     return bloque
+
+
+def _calificacion(sujeto) -> dict:
+    return {
+        "nivel": sujeto.riesgo_nivel.value if sujeto.riesgo_nivel else None,
+        "fecha": _hora_ecuador(sujeto.riesgo_calificado_en),
+    }
+
+
+def _representados(db: Session, party) -> list[dict]:
+    """A quiénes representa, según su formulario más reciente."""
+    filas = (
+        db.query(Representacion)
+        .filter(Representacion.representante_id == party.id)
+        .order_by(Representacion.id.desc())
+        .all()
+    )
+    vistos, lista = set(), []
+    for r in filas:
+        p = r.representado
+        if p is None or p.id in vistos:
+            continue
+        vistos.add(p.id)
+        lista.append({
+            "documento": p.document_number,
+            "tipo_documento": p.document_type.value if p.document_type else None,
+            "nombres": p.names,
+            "apellidos": p.last_names,
+            "es_conyugue": bool(r.es_conyugue),
+        })
+    return lista
 
 
 @router.get("/consultar/{documento}")
@@ -70,7 +128,8 @@ def consultar_uafe(
     company = None if party else svc.buscar_company(db, documento)
     if party:
 
-        partner = party.partner
+        tiene_pareja = bool(party.marital_status) and party.marital_status.value in ESTADOS_CON_PAREJA
+        partner = party.partner if tiene_pareja else None
         conyugue = None
         if partner:
             conyugue = {
@@ -110,9 +169,11 @@ def consultar_uafe(
             "ocupacion": party.occupation,
             "profesion": party.profession,
             "conyugue": conyugue,
-            "uafe": _uafe_persona(svc.declaracion_vigente_persona(party)),
+            "uafe": _uafe_persona(svc.declaracion_vigente_persona(party), tiene_pareja),
+            "representados": _representados(db, party),
             "representante_legal_de": svc.empresas_representadas(party),
-            "historial_declaraciones": [svc.serializar_declaracion(d) for d in party.declaraciones],
+            "calificacion_riesgo": _calificacion(party),
+            "historial_declaraciones": [_declaracion(d) for d in party.declaraciones],
         }
 
     elif company:
@@ -147,8 +208,14 @@ def consultar_uafe(
                 "rol_tramite_otro": d.get("rol_tramite_otro"),
                 "origen_fondos": d.get("origen_fondos"),
                 "situacion_patrimonial": d.get("situacion_patrimonial"),
-                "fecha_declaracion": d.get("fecha"),
+                "valor_bien": d.get("valor_bien"),
+                "forma_pago": d.get("forma_pago"),
+                "donacion": d.get("donacion"),
+                "requiere_patrimonio": d.get("requiere_patrimonio"),
+                "motivos_patrimonio": d.get("motivos_patrimonio"),
+                "fecha_declaracion": _hora_ecuador(d.get("fecha")),
             },
+            "calificacion_riesgo": _calificacion(company),
             "socios": {
                 "controlada_supercias": d.get("controlada_supercias"),
                 "listado": d.get("socios", []),
@@ -180,9 +247,9 @@ def consultar_uafe(
                 "calle_principal": rep.main_street,
                 "calle_secundaria": rep.secondary_street,
                 "numero": rep.number_street,
-                "uafe": _uafe_persona(rep_decl),
+                "uafe": _uafe_persona(rep_decl, False),
             },
-            "historial_declaraciones": [svc.serializar_declaracion(x) for x in company.declaraciones],
+            "historial_declaraciones": [_declaracion(x) for x in company.declaraciones],
         }
 
     else:

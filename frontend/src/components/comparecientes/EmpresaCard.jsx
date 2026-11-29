@@ -20,6 +20,8 @@ import { etiquetaActividad } from "../../utils/actividadesEconomicas";
 const ROL_TRAMITE = {
   vendedor: "Vendedor / Transferente",
   adquirente: "Adquirente",
+  tradente_gratuito: "Donante (a título gratuito)",
+  adquirente_gratuito: "Donataria (a título gratuito)",
 };
 
 const formatMoney = (v) =>

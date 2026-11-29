@@ -10,7 +10,8 @@ const ComparecienteOptions = ({ options, onChange }) => {
       <h4 className="font-semibold text-blue-900">Opciones Especiales</h4>
 
       {/* Cónyuge no comparece */}
-      {options.estadoCivil === "casado" && (
+      {(options.estadoCivil === "casado" ||
+        options.estadoCivil === "union_hecho") && (
         <div className="space-y-2">
           <label className="flex items-center gap-2 cursor-pointer">
             <input

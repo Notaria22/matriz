@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from app.database import get_db
 from app.models.system_user import SystemUser
 from app.schemas.system_user import (
@@ -12,6 +12,9 @@ from app.schemas.system_user import (
 from app.utils.auth import verify_password, create_access_token
 from app.middleware.auth import get_current_user
 from app.config import settings
+from app.models.riesgo import AceptacionTerminos
+from app.utils.access_log import registrar_acceso
+from app.utils.terminos import CLAUSULAS_TERMINOS, TITULO_TERMINOS, VERSION_TERMINOS
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -75,7 +78,8 @@ def login(login_data: LoginRequest, db: Session = Depends(get_db)):
             "nombre": user.nombre,
             "username": user.username,
             "rol": user.rol.value,
-            "iniciales": user.iniciales
+            "iniciales": user.iniciales,
+            "terminos_pendientes": user.terminos_version != VERSION_TERMINOS,
         }
     }
 
@@ -106,9 +110,38 @@ def verify_token(
             "nombre": user.nombre,
             "username": user.username,
             "rol": user.rol.value,
-            "iniciales": user.iniciales
+            "iniciales": user.iniciales,
+            "terminos_pendientes": user.terminos_version != VERSION_TERMINOS,
         }
     }
+
+
+@router.get("/terminos")
+def obtener_terminos(current_user: SystemUser = Depends(get_current_user)):
+    return {
+        "version": VERSION_TERMINOS,
+        "titulo": TITULO_TERMINOS,
+        "clausulas": [{"titulo": t, "texto": x} for t, x in CLAUSULAS_TERMINOS],
+        "aceptado": current_user.terminos_version == VERSION_TERMINOS,
+        "aceptado_en": current_user.terminos_aceptados_en.isoformat() if current_user.terminos_aceptados_en else None,
+    }
+
+
+@router.post("/terminos/aceptar")
+def aceptar_terminos(
+    request: Request,
+    current_user: SystemUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ip_raw = request.headers.get("X-Forwarded-For", request.client.host if request.client else None)
+    ip = ip_raw.split(",")[0].strip() if ip_raw else None
+    ahora = datetime.now(timezone.utc)
+    current_user.terminos_version = VERSION_TERMINOS
+    current_user.terminos_aceptados_en = ahora
+    db.add(AceptacionTerminos(usuario_id=current_user.id, version=VERSION_TERMINOS, ip_address=ip, fecha=ahora))
+    registrar_acceso(db, current_user.username, "aceptar", "terminos", VERSION_TERMINOS, ip)
+    db.commit()
+    return {"message": "Términos aceptados", "version": VERSION_TERMINOS}
 
 @router.post("/logout")
 def logout():

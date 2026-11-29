@@ -193,6 +193,7 @@ const GestionUsuariosPage = () => {
     const styles = {
       admin: "bg-red-100 text-red-800",
       lexdata: "bg-purple-100 text-purple-800",
+      colaborador: "bg-teal-100 text-teal-800",
       notaria: "bg-blue-100 text-blue-800",
     };
 
@@ -401,6 +402,9 @@ const GestionUsuariosPage = () => {
             >
               <option value="notaria">Notaría</option>
               <option value="lexdata">Lexdata</option>
+              <option value="colaborador">
+                Colaborador (abogado externo: solo crea y envía links)
+              </option>
               <option value="admin">Administrador</option>
             </select>
           </FormField>

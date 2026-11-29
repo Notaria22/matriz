@@ -5,7 +5,7 @@ import logging
 from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.system_user import SystemUser
-from app.schemas.party import PartyCreate
+from app.schemas.party import PartyCreate, ESTADOS_CON_PAREJA
 from app.services import comparecientes as svc
 from app.utils.access_log import registrar_acceso
 
@@ -43,7 +43,7 @@ def save_user(
 
         if "partner_document_number" in datos or "marital_status" in datos:
             conyuge = None
-            if party.marital_status and party.marital_status.value == "casado":
+            if party.marital_status and party.marital_status.value in ESTADOS_CON_PAREJA:
                 conyuge = svc.buscar_party(db, datos.get("partner_document_number"))
                 if datos.get("partner_document_number") and conyuge is None:
                     raise HTTPException(

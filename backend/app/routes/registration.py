@@ -16,6 +16,7 @@ from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.company import Company
+from app.models.party import Party
 from app.models.enums import OrigenDeclaracion, TipoSujeto
 from app.models.registration_token import RegistrationToken
 from app.models.registro import Registro
@@ -29,8 +30,11 @@ from app.schemas.registration_token import (
     RegistrationTokenResponse,
     TokenGenerado,
     TokenInfo,
+    VerificarPrecarga,
 )
+from app.schemas.party import ESTADOS_CON_PAREJA
 from app.services import comparecientes as svc
+from app.services import riesgo
 from app.utils.access_log import registrar_acceso
 from app.utils.anexos import guardar_anexo_pdf
 
@@ -41,6 +45,15 @@ router = APIRouter(tags=["registro"])
 DIAS_VIGENCIA_LINK = 7
 
 MENSAJE_LINK_INVALIDO = "El enlace no es válido o ya fue utilizado"
+MENSAJE_LINK_BLOQUEADO = (
+    "Este enlace se bloqueó por superar los intentos de verificación. "
+    "Pida a la notaría o a su abogado un enlace nuevo."
+)
+INTENTOS_VERIFICACION = 3
+
+
+def _es_colaborador(usuario: SystemUser) -> bool:
+    return usuario.rol.value == "colaborador"
 
 
 # ============================================
@@ -103,6 +116,8 @@ def listar_tokens(
     }
 
     base = db.query(RegistrationToken)
+    if _es_colaborador(current_user):
+        base = base.filter(RegistrationToken.creado_por == current_user.id)
     if q and q.strip():
         termino = f"%{q.strip()}%"
         base = base.filter(
@@ -126,6 +141,7 @@ def listar_tokens(
         .limit(por_pagina)
         .all()
     )
+    niveles = _niveles_de(db, [t for t, _ in filas if t.usado])
     items = [
         RegistrationTokenResponse(
             id=t.id,
@@ -140,10 +156,70 @@ def listar_tokens(
             creado_en=t.creado_en,
             expira_en=t.expira_en,
             creado_por=username,
+            riesgo_nivel=niveles.get((t.tipo_esperado.value, t.documento_esperado)),
         )
         for t, username in filas
     ]
     return PaginaTokens(items=items, total=total, pagina=pagina, paginas=paginas, conteos=conteos)
+
+
+def _niveles_de(db: Session, tokens: list) -> dict:
+    """{(tipo, documento): nivel} de los titulares de estos links (solo los calificados)."""
+    docs = {"persona": set(), "empresa": set()}
+    for t in tokens:
+        docs[t.tipo_esperado.value].add(t.documento_esperado)
+    niveles = {}
+    if docs["persona"]:
+        for doc, nivel in db.query(Party.document_number, Party.riesgo_nivel).filter(
+            Party.document_number.in_(docs["persona"]), Party.riesgo_nivel.isnot(None)
+        ):
+            niveles[("persona", doc)] = nivel.value
+    if docs["empresa"]:
+        for ruc, nivel in db.query(Company.ruc, Company.riesgo_nivel).filter(
+            Company.ruc.in_(docs["empresa"]), Company.riesgo_nivel.isnot(None)
+        ):
+            niveles[("empresa", ruc)] = nivel.value
+    return niveles
+
+
+@router.get("/api/registro/tokens/{token}/registro")
+def registro_de_token(
+    token: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: SystemUser = Depends(get_current_user),
+):
+    """Formulario que envió el cliente con este link (el colaborador solo ve los de sus links)."""
+    token_obj = db.query(RegistrationToken).filter(RegistrationToken.token == token).first()
+    if token_obj is None or (_es_colaborador(current_user) and token_obj.creado_por != current_user.id):
+        raise HTTPException(status_code=404, detail="Enlace no encontrado.")
+    registro = (
+        db.query(Registro)
+        .filter(Registro.registration_token_id == token_obj.id)
+        .order_by(Registro.fecha.desc())
+        .first()
+    )
+    if registro is None:
+        raise HTTPException(status_code=404, detail="Este enlace todavía no tiene un formulario enviado.")
+    registrar_acceso(db, current_user.username, "ver", "registros", registro.id, _ip(request))
+    db.commit()
+    datos = _registro_json(db, registro)
+    if _es_colaborador(current_user):
+        datos["payload"] = _sin_alertas(datos["payload"])
+        datos.pop("motivos_texto", None)
+    return datos
+
+
+def _sin_alertas(valor):
+    """El colaborador (abogado del cliente) no ve las alertas de riesgo."""
+    if isinstance(valor, dict):
+        return {
+            k: _sin_alertas(v) for k, v in valor.items()
+            if not k.endswith(("requiere_patrimonio", "motivos_patrimonio"))
+        }
+    if isinstance(valor, list):
+        return [_sin_alertas(v) for v in valor]
+    return valor
 
 
 @router.delete("/api/registro/tokens/{token}", status_code=status.HTTP_204_NO_CONTENT)
@@ -153,7 +229,7 @@ def eliminar_token(
     current_user: SystemUser = Depends(get_current_user),
 ):
     token_obj = db.query(RegistrationToken).filter(RegistrationToken.token == token).first()
-    if not token_obj:
+    if not token_obj or (_es_colaborador(current_user) and token_obj.creado_por != current_user.id):
         raise HTTPException(status_code=404, detail="Token no encontrado")
     if token_obj.usado:
         raise HTTPException(status_code=400, detail="No se puede eliminar un token ya usado")
@@ -176,25 +252,86 @@ def _token_vigente(token: str, db: Session):
     # El link es <nombre>-<token>; los links anteriores son solo el token
     token = token[-36:]
     token_obj = db.query(RegistrationToken).filter(RegistrationToken.token == token).first()
-    if not token_obj or token_obj.usado:
+    if not token_obj or token_obj.usado or token_obj.bloqueado:
         return None
     if token_obj.expira_en.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
         return None
     return token_obj
 
 
+def _titular_del_token(db: Session, token_obj: RegistrationToken):
+    """(party, company) ya registrados con el documento del link."""
+    if token_obj.tipo_esperado == TipoSujeto.empresa:
+        return None, svc.buscar_company(db, token_obj.documento_esperado)
+    return svc.buscar_party(db, token_obj.documento_esperado), None
+
+
+def _riesgo_alto(db: Session, tipo: str, documento: str) -> bool:
+    sujeto = svc.buscar_company(db, documento) if tipo == "empresa" else svc.buscar_party(db, documento)
+    return sujeto is not None and riesgo.es_riesgo_alto(sujeto.riesgo_nivel)
+
+
 @router.get("/api/public/registro/verificar/{token}", response_model=TokenInfo)
 def verificar_token(token: str, db: Session = Depends(get_db)):
+    bloqueado = db.query(RegistrationToken).filter(
+        RegistrationToken.token == token[-36:], RegistrationToken.bloqueado.is_(True)
+    ).first()
+    if bloqueado is not None:
+        return TokenInfo(valido=False, mensaje=MENSAJE_LINK_BLOQUEADO)
     token_obj = _token_vigente(token, db)
     if token_obj is None:
         return TokenInfo(valido=False, mensaje=MENSAJE_LINK_INVALIDO)
+    party, company = _titular_del_token(db, token_obj)
+    sujeto = company or party
     return TokenInfo(
         valido=True,
         mensaje="Token válido",
         tipo=token_obj.tipo_esperado.value,
         documento=token_obj.documento_esperado,
         tipo_documento=token_obj.documento_tipo_esperado,
+        precarga_disponible=sujeto is not None,
+        patrimonio_obligatorio=sujeto is not None and riesgo.es_riesgo_alto(sujeto.riesgo_nivel),
     )
+
+
+@router.post("/api/public/registro/{token}/precarga")
+def precarga_publica(token: str, datos: VerificarPrecarga, request: Request, db: Session = Depends(get_db)):
+    """
+    Datos que el cliente ya tenía, para que solo corrija lo que cambió. Antes se
+    confirma la fecha de nacimiento (del titular, o del representante legal),
+    por si el link llegó a otra persona. Al tercer intento fallido se bloquea.
+    """
+    token_obj = _token_vigente(token, db)
+    if token_obj is None:
+        raise HTTPException(status_code=400, detail=MENSAJE_LINK_INVALIDO)
+    party, company = _titular_del_token(db, token_obj)
+    persona = company.representante if company is not None else party
+    if persona is None:
+        raise HTTPException(status_code=404, detail="No hay datos anteriores para este documento.")
+
+    if persona.birth_date != datos.fecha_nacimiento:
+        token_obj.intentos_verificacion += 1
+        restantes = INTENTOS_VERIFICACION - token_obj.intentos_verificacion
+        if restantes <= 0:
+            token_obj.bloqueado = True
+        registrar_acceso(db, "registro_publico", "precarga_fallida", "registration_tokens", str(token_obj.id), _ip(request))
+        db.commit()
+        if restantes <= 0:
+            raise HTTPException(status_code=403, detail=MENSAJE_LINK_BLOQUEADO)
+        quien = "del representante legal" if company is not None else ""
+        raise HTTPException(
+            status_code=400,
+            detail=f"La fecha de nacimiento {quien} no coincide. ".replace("  ", " ")
+            + (f"Le queda {restantes} intento." if restantes == 1 else f"Le quedan {restantes} intentos."),
+        )
+
+    registrar_acceso(
+        db, "registro_publico", "precarga",
+        "companies" if company is not None else "parties",
+        company.ruc if company is not None else party.document_number, _ip(request),
+    )
+    db.commit()
+    return svc.precarga(party=party, company=company)
 # ============================================
 # LÓGICA COMPARTIDA: formulario público e interno
 # ============================================
@@ -378,6 +515,41 @@ def _errores_representados(payload: dict) -> list[dict]:
     return errores
 
 
+def _tramite_de(payload: dict, prefijo: str) -> Optional[dict]:
+    """Persona cuyo rol y forma de pago aplican: el cónyuge comparece en el trámite del titular."""
+    if prefijo == "c_":
+        conyuge = payload.get("conyugue") or {}
+        return conyuge if conyuge.get("rol_tramite") else payload.get("titular")
+    if prefijo.startswith("cr"):
+        i = int(prefijo[2:-1])
+        return _representados(payload)[i]["representado"]
+    return None
+
+
+def _aplicar_reglas_patrimonio(db: Session, payload: dict, tipo: str, riesgo_alto: bool) -> None:
+    """
+    Marca en cada persona si su situación patrimonial era obligatoria y por qué.
+    Si no lo era, no se guarda (el formulario ni siquiera la muestra).
+    """
+    reglas = riesgo.Reglas(db)
+    if tipo == "empresa":
+        empresa = payload.get("empresa") or {}
+        motivos = riesgo.motivos_empresa(empresa, reglas, riesgo_alto)
+        for p in ("", "rep_"):
+            empresa[f"{p}requiere_patrimonio"] = bool(motivos)
+            empresa[f"{p}motivos_patrimonio"] = motivos
+            if not motivos:
+                empresa[f"{p}patrimonio"] = None
+        return
+    for raw, prefijo, _ in _personas_formulario(payload):
+        tramite = _tramite_de(payload, prefijo) or raw
+        motivos = riesgo.motivos_persona(raw, tramite, reglas, riesgo_alto and prefijo == "")
+        raw["requiere_patrimonio"] = bool(motivos)
+        raw["motivos_patrimonio"] = motivos
+        if not motivos:
+            raw["patrimonio"] = None
+
+
 def _validar_envio(payload: dict, tipo: str) -> None:
     """Valida TODO el formulario antes de guardar y devuelve todos los errores juntos."""
     errores = []
@@ -391,8 +563,9 @@ def _validar_envio(payload: dict, tipo: str) -> None:
                 if err["campo"].startswith("rep_"):
                     err["seccion"] = "Representante legal"
                 errores.append(err)
-        errores.extend(_errores_patrimonio(raw.get("patrimonio"), "", "Empresa", True))
-        errores.extend(_errores_patrimonio(raw.get("rep_patrimonio"), "rep_", "Representante legal", True))
+        obligatoria = bool(raw.get("requiere_patrimonio"))
+        errores.extend(_errores_patrimonio(raw.get("patrimonio"), "", "Empresa", obligatoria))
+        errores.extend(_errores_patrimonio(raw.get("rep_patrimonio"), "rep_", "Representante legal", obligatoria))
     else:
         errores.extend(_errores_representados(payload))
         for raw, prefijo, seccion in _personas_formulario(payload):
@@ -400,7 +573,9 @@ def _validar_envio(payload: dict, tipo: str) -> None:
                 PartyCreate(**raw)
             except ValidationError as e:
                 errores.extend(_errores_de(e, prefijo, seccion))
-            errores.extend(_errores_patrimonio(raw.get("patrimonio"), prefijo, seccion, False))
+            errores.extend(_errores_patrimonio(
+                raw.get("patrimonio"), prefijo, seccion, bool(raw.get("requiere_patrimonio"))
+            ))
     if errores:
         raise _error_400(errores)
 
@@ -617,7 +792,7 @@ def _registrar_personas(db: Session, payload: dict, ctx: _Contexto, documento_es
     if payload.get("conyugue"):
         conyuge, conyuge_nuevo = _registrar_persona(db, dict(payload["conyugue"]), ctx)
         _enlazar_conyuges(db, ctx, titular, titular_nuevo, conyuge, conyuge_nuevo)
-    elif ctx.interno and titular.marital_status is not None and titular.marital_status.value != "casado":
+    elif ctx.interno and titular.marital_status is not None and titular.marital_status.value not in ESTADOS_CON_PAREJA:
         svc.vincular_conyuges(db, titular, None)
 
     representados = []
@@ -660,11 +835,20 @@ def _validar_aceptacion(payload: dict):
         raise HTTPException(status_code=400, detail="Debe aceptar el tratamiento de sus datos personales.")
 
 
+def _documento_titular(payload: dict, tipo: str) -> str:
+    if tipo == "empresa":
+        return str((payload.get("empresa") or {}).get("ruc") or "").strip().upper()
+    return str((payload.get("titular") or {}).get("document_number") or "").strip().upper()
+
+
 def _procesar(db: Session, payload: dict, ctx_base: dict, tipo: str, documento_esperado: Optional[str]):
     """Valida la aceptación, guarda el envío completo y registra a todos."""
+    documento = _documento_titular(payload, tipo)
+    _aplicar_reglas_patrimonio(db, payload, tipo, _riesgo_alto(db, tipo, documento))
     _validar_envio(payload, tipo)
     _validar_aceptacion(payload)
     registro = Registro(
+        documento_titular=documento or None,
         tipo=TipoSujeto(tipo),
         origen=ctx_base["origen"],
         registration_token_id=ctx_base["token"].id if ctx_base.get("token") else None,
@@ -855,16 +1039,47 @@ def obtener_registro_vigente(
     if registro is None:
         raise HTTPException(status_code=404, detail="Este compareciente no tiene un formulario registrado.")
 
-    usuario = db.get(SystemUser, registro.registrado_por) if registro.registrado_por else None
     registrar_acceso(db, current_user.username, "ver", "registros", registro.id, _ip(request))
     db.commit()
+    return _registro_json(db, registro)
+
+
+def _registro_json(db: Session, registro: Registro) -> dict:
+    usuario = db.get(SystemUser, registro.registrado_por) if registro.registrado_por else None
     return {
         "id": registro.id,
         "tipo": registro.tipo.value,
         "origen": registro.origen.value,
-        "fecha": registro.fecha.isoformat() if registro.fecha else None,
+        # Se guarda en UTC sin zona: se marca para que el navegador la muestre en hora local
+        "fecha": registro.fecha.replace(tzinfo=timezone.utc).isoformat() if registro.fecha else None,
         "registrado_por": usuario.nombre if usuario else None,
         "acepta_condiciones": registro.acepta_condiciones,
         "acepta_privacidad": registro.acepta_privacidad,
         "payload": registro.payload,
+        "motivos_texto": riesgo.MOTIVOS_TEXTO,
     }
+
+
+@router.get("/api/registro/precarga/{tipo}/{documento}")
+def precarga_interna(
+    tipo: str,
+    documento: str,
+    db: Session = Depends(get_db),
+    current_user: SystemUser = Depends(get_current_user),
+):
+    """Datos para abrir "Editar" ya llenos (identidad, actividad y PEP)."""
+    documento = documento.strip().upper()
+    if tipo == "empresa":
+        company = svc.buscar_company(db, documento)
+        if company is None:
+            raise HTTPException(status_code=404, detail=f"No existe una empresa con el RUC {documento}.")
+        datos, sujeto = svc.precarga(company=company), company
+    elif tipo == "persona":
+        party = svc.buscar_party(db, documento)
+        if party is None:
+            raise HTTPException(status_code=404, detail=f"No existe un compareciente con el documento {documento}.")
+        datos, sujeto = svc.precarga(party=party), party
+    else:
+        raise HTTPException(status_code=400, detail="Tipo inválido.")
+    datos["patrimonio_obligatorio"] = riesgo.es_riesgo_alto(sujeto.riesgo_nivel)
+    return datos

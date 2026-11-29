@@ -46,7 +46,12 @@ const ORIGEN = {
   sistema_interno: "Sistema interno",
 };
 
-const ROL = { vendedor: "Vendedor / transferente", adquirente: "Adquirente" };
+const ROL = {
+  vendedor: "Vendedor / transferente",
+  adquirente: "Adquirente",
+  tradente_gratuito: "Donante (a título gratuito)",
+  adquirente_gratuito: "Donatario (a título gratuito)",
+};
 const rolDe = (d) =>
   d.rol_tramite === "otro"
     ? d.rol_tramite_otro || "Otra forma"

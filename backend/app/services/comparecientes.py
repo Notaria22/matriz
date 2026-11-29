@@ -39,9 +39,12 @@ PARTY_IDENTIDAD = [
     "secondary_street", "number_street", "referencia", "edificio", "occupation", "profession",
 ]
 
+# Del trámite: no se precargan ni los declara el representante legal por sí mismo
+CAMPOS_TRAMITE = ["valor_bien", "forma_pago", "donacion"]
+
 UAFE_PERSONA = [
     "actividad_economica", "actividad_economica_otra", "empresa_trabajo", "ingreso_mensual", "rol_tramite", "rol_tramite_otro",
-    "origen_fondos", "es_pep", "es_pep_indirecto", "pep_nombre",
+    "origen_fondos", *CAMPOS_TRAMITE, "requiere_patrimonio", "motivos_patrimonio", "es_pep", "es_pep_indirecto", "pep_nombre",
     "pep_institucion", "pep_fecha_inicio", "pep_cargo", "pep_grado_relacion",
     "pep_relacion_tipo", "pep_ya_no_ejerce", "pep_fecha_fin", "patrimonio",
     "conyugue_comparece", "razon_exclusion_conyugue", "calidad_participacion",
@@ -55,7 +58,8 @@ COMPANY_IDENTIDAD = [
 
 UAFE_EMPRESA = [
     "ingreso_mensual", "egreso_mensual", "actividad_empresa", "rol_tramite", "rol_tramite_otro",
-    "origen_fondos", "controlada_supercias", "referencia_supercias",
+    "origen_fondos", *CAMPOS_TRAMITE, "requiere_patrimonio", "motivos_patrimonio",
+    "controlada_supercias", "referencia_supercias",
     "socios_modalidad", "autoriza_consulta_supercias", "patrimonio",
 ]
 
@@ -65,7 +69,7 @@ REP_IDENTIDAD = {
 }
 REP_UAFE = {
     f"rep_{c}": c for c in UAFE_PERSONA
-    if c not in ("conyugue_comparece", "razon_exclusion_conyugue", "calidad_participacion")
+    if c not in ("conyugue_comparece", "razon_exclusion_conyugue", "calidad_participacion", *CAMPOS_TRAMITE)
 }
 
 
@@ -73,7 +77,7 @@ REP_UAFE = {
 # Utilidades
 # ---------------------------------------------------------------------------
 
-NUMERICOS = {"ingreso_mensual", "egreso_mensual"}
+NUMERICOS = {"ingreso_mensual", "egreso_mensual", "valor_bien"}
 
 
 def _valor_json(v: Any) -> Any:
@@ -535,17 +539,17 @@ def aplicar_reportados(db: Session, decl: DeclaracionUAFE) -> None:
     rep = {k: v for k, v in (decl.datos_reportados or {}).items() if not _vacio(v)}
 
     if decl.tipo_sujeto == TipoSujeto.persona:
-        from app.schemas.party import PartyCreate  # import local: evita ciclo
+        from app.schemas.party import ESTADOS_CON_PAREJA, PartyCreate  # import local: evita ciclo
 
         party = decl.party
         combinado = {**identidad_party_dict(party), **rep}
-        if combinado.get("marital_status") != "casado":
+        if combinado.get("marital_status") not in ESTADOS_CON_PAREJA:
             combinado["partner_document_number"] = None
         # Se valida igual que un registro normal antes de tocar la identidad
         validado = PartyCreate(**combinado).model_dump()
         _asignar(party, _elegir(validado, PARTY_IDENTIDAD))
 
-        if validado.get("marital_status") != "casado":
+        if validado.get("marital_status") not in ESTADOS_CON_PAREJA:
             vincular_conyuges(db, party, None)
         elif rep.get("partner_document_number"):
             conyuge = buscar_party(db, rep["partner_document_number"])
@@ -563,3 +567,58 @@ def aplicar_reportados(db: Session, decl: DeclaracionUAFE) -> None:
 
     decl.datos_reportados_estado = EstadoDatosReportados.aplicado
     db.flush()
+
+# ---------------------------------------------------------------------------
+# Precarga del formulario (cliente que ya llenó sus datos)
+# ---------------------------------------------------------------------------
+# Se precargan la identidad, la actividad, los ingresos y el PEP. Lo propio de
+# cada trámite (calidad, forma de pago, origen de fondos, representados,
+# situación patrimonial) se vuelve a llenar.
+
+PRECARGA_UAFE = [
+    "actividad_economica", "actividad_economica_otra", "empresa_trabajo", "ingreso_mensual",
+    "es_pep", "es_pep_indirecto", "pep_nombre", "pep_institucion", "pep_fecha_inicio", "pep_cargo",
+    "pep_grado_relacion", "pep_relacion_tipo", "pep_ya_no_ejerce", "pep_fecha_fin",
+]
+SI_NO = {"es_pep", "es_pep_indirecto"}
+
+
+def _uafe_precarga(decl: Optional[DeclaracionUAFE], prefijo: str = "") -> dict:
+    datos = {}
+    for c in PRECARGA_UAFE:
+        v = getattr(decl, c) if decl is not None else None
+        if c in SI_NO:
+            v = None if v is None else ("si" if v else "no")
+        datos[f"{prefijo}{c}"] = _valor_json(v) if not isinstance(v, bool) else v
+    return datos
+
+
+def precarga_persona(party: Party) -> dict:
+    d = {c: _valor_json(getattr(party, c)) for c in PARTY_IDENTIDAD if c != "edificio"}
+    d.update(_uafe_precarga(declaracion_vigente_persona(party)))
+    return d
+
+
+def precarga_company(company: Company) -> dict:
+    d = {c: _valor_json(getattr(company, c)) for c in COMPANY_IDENTIDAD}
+    rep = company.representante
+    for clave, campo in REP_IDENTIDAD.items():
+        d[clave] = _valor_json(getattr(rep, campo))
+    d["rep_position"] = company.cargo_representante
+    decl = ultima_declaracion(company)
+    for c in ("actividad_empresa", "ingreso_mensual", "egreso_mensual"):
+        d[c] = _valor_json(getattr(decl, c)) if decl is not None else None
+    d.update(_uafe_precarga(_decl_rep_de(company, decl), "rep_"))
+    return d
+
+
+def precarga(party: Optional[Party] = None, company: Optional[Company] = None) -> dict:
+    if company is not None:
+        return {"empresa": precarga_company(company)}
+    from app.schemas.party import ESTADOS_CON_PAREJA  # import local: evita ciclo
+
+    pareja = party.partner if _valor_json(party.marital_status) in ESTADOS_CON_PAREJA else None
+    return {
+        "titular": precarga_persona(party),
+        "conyugue": precarga_persona(pareja) if pareja is not None else None,
+    }

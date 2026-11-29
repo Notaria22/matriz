@@ -15,6 +15,10 @@ MENSAJE_NUMERO_CASA = (
 )
 
 
+# Casados y en unión de hecho tienen cónyuge o conviviente
+ESTADOS_CON_PAREJA = ("casado", "union_hecho")
+
+
 CAMPOS_DIRECCION_ECUADOR = (
     "province", "canton", "parroquia", "sector", "main_street",
     "secondary_street", "number_street", "referencia",
@@ -46,9 +50,9 @@ def errores_residencia(obj, prefijo: str = "") -> list[tuple[str, str]]:
     setattr(obj, f"{prefijo}reside_extranjero", extranjero)
     if extranjero:
         if not valor("pais_residencia"):
-            errores.append((f"{prefijo}pais_residencia", "Seleccione el país de residencia."))
+            errores.append((f"{prefijo}pais_residencia", "Seleccione el país de domicilio."))
         elif valor("pais_residencia").lower() == "ecuador":
-            errores.append((f"{prefijo}pais_residencia", "Si reside en Ecuador, elija \"En Ecuador\" arriba."))
+            errores.append((f"{prefijo}pais_residencia", "Si su domicilio está en Ecuador, elija \"En Ecuador\" arriba."))
         if len(valor("ciudad_residencia")) < 2:
             errores.append((f"{prefijo}ciudad_residencia", "Este campo es obligatorio."))
         if len(valor("direccion_extranjero")) < 5:
@@ -76,6 +80,74 @@ def errores_residencia(obj, prefijo: str = "") -> list[tuple[str, str]]:
     return errores
 
 
+# Formas de pago de una compraventa y parentescos de una donación
+FORMAS_PAGO = ("efectivo", "transferencia", "cheque", "credito")
+PARENTESCOS = (
+    "padre_madre", "hijo", "hermano", "conyuge", "abuelo", "nieto", "tio", "sobrino",
+    "primo", "otro_familiar", "amigo", "colaborador", "otro_no_familiar",
+)
+ROLES_ONEROSOS = ("vendedor", "adquirente")
+ROLES_GRATUITOS = ("tradente_gratuito", "adquirente_gratuito")
+PATRON_ROL_TRAMITE = "^(vendedor|adquirente|tradente_gratuito|adquirente_gratuito|otro)$"
+
+
+def _monto(v) -> Decimal | None:
+    try:
+        d = Decimal(str(v))
+    except Exception:
+        return None
+    return d if d.is_finite() else None
+
+
+def errores_tramite(obj) -> list[tuple[str, str]]:
+    """
+    Compraventa: valor del bien y forma de pago (los montos suman el valor).
+    Donación: a quién dona o quién le dona. Se vacía lo que no corresponde al rol.
+    """
+    errores = []
+    rol = obj.rol_tramite
+    if rol in ROLES_ONEROSOS:
+        valor = _monto(obj.valor_bien)
+        if valor is None or valor <= 0:
+            errores.append(("valor_bien", "Escriba el valor del bien."))
+        pago = obj.forma_pago if isinstance(obj.forma_pago, dict) else {}
+        montos = {}
+        for clave, v in pago.items():
+            m = _monto(v)
+            if clave not in FORMAS_PAGO or m is None or m < 0:
+                errores.append(("forma_pago", "Revise la forma de pago."))
+                break
+            if m > 0:
+                montos[clave] = m
+        if not montos:
+            errores.append(("forma_pago", "Seleccione cómo se paga el bien."))
+        elif valor and abs(sum(montos.values()) - valor) > 1:
+            errores.append(("forma_pago", "Los montos de la forma de pago deben sumar el valor del bien."))
+        obj.forma_pago = {k: float(v) for k, v in montos.items()} or None
+        obj.donacion = None
+    elif rol in ROLES_GRATUITOS:
+        personas = []
+        for p in obj.donacion if isinstance(obj.donacion, list) else []:
+            if not isinstance(p, dict):
+                continue
+            nombres = str(p.get("nombres") or "").strip()
+            documento = str(p.get("documento") or "").strip().upper()
+            parentesco = p.get("parentesco") or ""
+            if not nombres and not documento and not parentesco:
+                continue
+            if len(nombres) < 3 or parentesco not in PARENTESCOS:
+                errores.append(("donacion", "Complete el nombre y el parentesco de cada persona."))
+                break
+            personas.append({"nombres": nombres.upper(), "documento": documento or None, "parentesco": parentesco})
+        if not personas:
+            errores.append(("donacion", "Agregue al menos una persona."))
+        obj.donacion = personas or None
+        obj.valor_bien = obj.forma_pago = obj.origen_fondos = None
+    else:
+        obj.valor_bien = obj.forma_pago = obj.donacion = None
+    return errores
+
+
 def normalizar_numero_casa(v):
     if v is None:
         return v
@@ -96,7 +168,7 @@ class PartyBase(BaseModel):
     last_names: str = Field(..., min_length=2, max_length=100)
     document_type: str = Field(..., pattern="^(cedula|pasaporte)$")
     gender: str = Field(..., pattern="^(masculino|femenino)$")
-    marital_status: str = Field(..., pattern="^(soltero|casado|divorciado|viudo)$")
+    marital_status: str = Field(..., pattern="^(soltero|casado|divorciado|viudo|union_hecho)$")
     partner_document_number: Optional[str] = Field(None, min_length=6, max_length=13)
     nationality: str = Field(..., min_length=2, max_length=50)
     birth_date: date
@@ -124,9 +196,15 @@ class PartyBase(BaseModel):
     actividad_economica_otra: Optional[str] = Field(None, max_length=200)
     empresa_trabajo: Optional[str] = Field(None, max_length=200)
     ingreso_mensual: Optional[Decimal] = None
-    rol_tramite: Optional[str] = Field(None, pattern="^(vendedor|adquirente|otro)$")
+    rol_tramite: Optional[str] = Field(None, pattern=PATRON_ROL_TRAMITE)
     rol_tramite_otro: Optional[str] = Field(None, max_length=200)
     origen_fondos: Optional[str] = Field(None, max_length=3000)
+    valor_bien: Optional[Decimal] = Field(None, ge=0, le=Decimal("999999999999"))
+    forma_pago: Optional[dict[str, Any]] = None
+    donacion: Optional[list[Any]] = None
+    # Los calcula el backend según las reglas de riesgo
+    requiere_patrimonio: Optional[bool] = None
+    motivos_patrimonio: Optional[list[str]] = None
     es_pep: Optional[bool] = None
     es_pep_indirecto: Optional[bool] = None
 
@@ -172,6 +250,9 @@ class PartyBase(BaseModel):
             self.origen_fondos = None
         else:
             self.rol_tramite_otro = None
+        errores = errores_tramite(self)
+        if errores:
+            raise error_de_campos(errores)
         return self
 
     @field_validator('document_number')
@@ -206,8 +287,8 @@ class PartyBase(BaseModel):
     @classmethod
     def validate_partner(cls, v, info):
         marital_status = info.data.get('marital_status')
-        if marital_status != 'casado' and v:
-            raise ValueError('Solo puede tener cónyuge si el estado civil es casado')
+        if marital_status not in ESTADOS_CON_PAREJA and v:
+            raise ValueError('Solo puede tener cónyuge o conviviente si está casado o en unión de hecho')
         return v
 
 
@@ -220,7 +301,7 @@ class PartyUpdate(BaseModel):
     last_names: Optional[str] = Field(None, min_length=2, max_length=100)
     document_type: Optional[str] = Field(None, pattern="^(cedula|pasaporte)$")
     gender: Optional[str] = Field(None, pattern="^(masculino|femenino)$")
-    marital_status: Optional[str] = Field(None, pattern="^(soltero|casado|divorciado|viudo)$")
+    marital_status: Optional[str] = Field(None, pattern="^(soltero|casado|divorciado|viudo|union_hecho)$")
     partner_document_number: Optional[str] = None
     nationality: Optional[str] = None
     birth_date: Optional[date] = None

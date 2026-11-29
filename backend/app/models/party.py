@@ -5,7 +5,7 @@ Aquí solo van los datos que identifican a la persona y que usan las minutas y
 matrices. Lo que declara para la UAFE va en `declaraciones_uafe`, una fila por
 cada declaración, para no perder el historial.
 """
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, false as sa_false
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text, false as sa_false
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -15,6 +15,7 @@ from app.models.enums import (  # noqa: F401  (se re-exportan por compatibilidad
     DocumentType,
     Gender,
     MaritalStatus,
+    NivelRiesgo,
     enum_column_type,
 )
 
@@ -67,6 +68,12 @@ class Party(Base):
     # Ocupación
     occupation = Column(String(100), nullable=False)
     profession = Column(String(100), nullable=True)
+
+    # Calificación de riesgo vigente (el historial va en calificaciones_riesgo)
+    riesgo_nivel = Column(enum_column_type(NivelRiesgo, "nivel_riesgo"), nullable=True)
+    riesgo_observacion = Column(Text, nullable=True)
+    riesgo_calificado_por = Column(Integer, ForeignKey("system_users.id", ondelete="SET NULL"), nullable=True)
+    riesgo_calificado_en = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

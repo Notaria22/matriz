@@ -83,6 +83,8 @@ def procesar_compareciente(comp, index):
         estado_civil_texto = "divorciado" if genero == "masculino" else "divorciada"
     elif estado_civil == "viudo":
         estado_civil_texto = "viudo" if genero == "masculino" else "viuda"
+    elif estado_civil == "union_hecho":
+        estado_civil_texto = "en unión de hecho"
     else:
         estado_civil_texto = estado_civil
     
@@ -126,7 +128,7 @@ def procesar_compareciente(comp, index):
         
         # Flags
         'esTerceraEdad': edad >= 65,
-        'esCasado': estado_civil == 'casado',
+        'esCasado': estado_civil in ('casado', 'union_hecho'),
         'tieneConyuge': comp.get('conyuge') is not None,
         'conyuge': comp.get('conyuge')
     }

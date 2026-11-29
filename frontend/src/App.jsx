@@ -21,6 +21,10 @@ import SeleccionTipoPoderPage from "./pages/minutas/poder/SeleccionTipoPoderPage
 import FormularioPoder from "./pages/minutas/poder/FormularioPoder";
 import RegistroClientePage from "./pages/registro/RegistroClientePage";
 import GestionTokensPage from "./pages/registro/GestionTokensPage";
+import FormularioDeLinkPage from "./pages/registro/FormularioDeLinkPage";
+import ListasRiesgoPage from "./pages/ListasRiesgoPage";
+
+const TODOS_LOS_ROLES = ["admin", "notaria", "lexdata", "colaborador"];
 
 function App() {
   const { isAuthenticated, loading } = useAuth();
@@ -115,9 +119,28 @@ function App() {
         <Route
           path="/registro"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={TODOS_LOS_ROLES}>
               <MainLayout>
                 <GestionTokensPage />
+              </MainLayout>
+            </ProtectedRoute>
+          }
+        />
+        {/* Formulario que envió el cliente con un link, para verlo e imprimirlo */}
+        <Route
+          path="/registro/formulario/:token"
+          element={
+            <ProtectedRoute allowedRoles={TODOS_LOS_ROLES}>
+              <FormularioDeLinkPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/riesgo"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <MainLayout>
+                <ListasRiesgoPage />
               </MainLayout>
             </ProtectedRoute>
           }

@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { Link, useSearchParams } from "react-router";
 import API_CONFIG, { apiFetch } from "../../config/api";
 import { Card, Button } from "../../components/shared";
 import { useToast } from "../../hooks/useToast";
+import { useAuth } from "../../context/AuthContext";
+import {
+  InsigniaRiesgo,
+  ModalCalificacion,
+} from "../../components/registro/CalificacionRiesgo";
 
 const DIAS_VIGENCIA = 7;
 const ETIQUETA_DOCUMENTO = {
@@ -24,9 +30,140 @@ const PESTANAS = [
   { valor: "todos", etiqueta: "Todos" },
 ];
 
+const fichaDe = (tipo, documento) =>
+  `/comparecientes?tipo=${tipo}&doc=${encodeURIComponent(documento)}`;
+
+// Formularios ya enviados que todavía no tienen calificación de riesgo
+const PorCalificar = ({ onCalificar, recargar }) => {
+  const [mios, setMios] = useState(true);
+  const [pagina, setPagina] = useState(1);
+  const [datos, setDatos] = useState(null);
+
+  useEffect(() => {
+    let vigente = true;
+    apiFetch(
+      `/api/riesgo/pendientes?mios=${mios}&pagina=${pagina}&por_pagina=${POR_PAGINA}`,
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => vigente && setDatos(d))
+      .catch(() => vigente && setDatos(null));
+    return () => {
+      vigente = false;
+    };
+  }, [mios, pagina, recargar]);
+
+  return (
+    <div className="space-y-3">
+      <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={mios}
+          onChange={(e) => {
+            setMios(e.target.checked);
+            setPagina(1);
+          }}
+          className="w-4 h-4 rounded"
+        />
+        Solo los de mis enlaces o que registré yo
+      </label>
+      {!datos ? (
+        <p className="text-sm text-gray-500 py-6 text-center">Cargando...</p>
+      ) : datos.items.length === 0 ? (
+        <p className="text-sm text-gray-500 py-6 text-center">
+          No hay comparecientes pendientes de calificación.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left text-gray-500">
+                <th className="pb-3 pr-4">Cliente</th>
+                <th className="pb-3 pr-4">Formulario</th>
+                <th className="pb-3 pr-4">Alertas</th>
+                <th className="pb-3">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {datos.items.map((it) => (
+                <tr
+                  key={`${it.tipo}-${it.documento}`}
+                  className="hover:bg-gray-50"
+                >
+                  <td className="py-3 pr-4">
+                    <div className="font-medium text-gray-900">{it.nombre}</div>
+                    <div className="text-xs text-gray-500">{it.documento}</div>
+                  </td>
+                  <td className="py-3 pr-4 text-gray-600">
+                    {new Date(it.fecha).toLocaleDateString("es-EC")}
+                    <div className="text-xs text-gray-400">
+                      {it.origen === "formulario_publico"
+                        ? "Enlace"
+                        : "Registro interno"}
+                      {it.responsable ? ` · ${it.responsable}` : ""}
+                    </div>
+                  </td>
+                  <td className="py-3 pr-4 text-xs text-orange-800">
+                    {it.motivos.length ? it.motivos.join("; ") : "—"}
+                  </td>
+                  <td className="py-3">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCalificar(it.tipo, it.documento, it.nombre)
+                        }
+                        className="text-blue-600 hover:text-blue-800 text-xs underline"
+                      >
+                        Calificar
+                      </button>
+                      <Link
+                        to={fichaDe(it.tipo, it.documento)}
+                        className="text-gray-600 hover:text-gray-800 text-xs underline"
+                      >
+                        Ver compareciente
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {datos?.paginas > 1 && (
+        <div className="flex items-center justify-between pt-2 text-sm">
+          <button
+            type="button"
+            onClick={() => setPagina((p) => Math.max(1, p - 1))}
+            disabled={datos.pagina <= 1}
+            className="px-3 py-1.5 border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+          >
+            ← Anterior
+          </button>
+          <span className="text-gray-600">
+            Página {datos.pagina} de {datos.paginas} · {datos.total}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPagina((p) => Math.min(datos.paginas, p + 1))}
+            disabled={datos.pagina >= datos.paginas}
+            className="px-3 py-1.5 border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+          >
+            Siguiente →
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const GestionTokensPage = () => {
   const toast = useToast();
   const toastRef = useRef(toast);
+  const { isColaborador } = useAuth();
+  const [searchParams] = useSearchParams();
+  const [calificando, setCalificando] = useState(null); // {tipo, documento, nombre}
+  const [recargarPendientes, setRecargarPendientes] = useState(0);
   const [datos, setDatos] = useState({
     items: [],
     total: 0,
@@ -41,12 +178,20 @@ const GestionTokensPage = () => {
   const [loading, setLoading] = useState(false);
   const [generando, setGenerando] = useState(false);
   const [linkGenerado, setLinkGenerado] = useState(null);
-  const [tipo, setTipo] = useState("persona");
-  const [documento, setDocumento] = useState("");
+  // Desde la ficha del compareciente ("Enviarle un link nuevo") llegan sus datos
+  const tipoInicial =
+    searchParams.get("tipo") === "empresa" ? "empresa" : "persona";
+  const docInicial = searchParams.get("doc") || "";
+  const [tipo, setTipo] = useState(tipoInicial);
+  const [documento, setDocumento] = useState(docInicial);
   const [errorDocumento, setErrorDocumento] = useState("");
-  const [nombre, setNombre] = useState("");
+  const [nombre, setNombre] = useState(searchParams.get("nombre") || "");
   const [errorNombre, setErrorNombre] = useState("");
-  const [tipoDocumento, setTipoDocumento] = useState("cedula");
+  const [tipoDocumento, setTipoDocumento] = useState(() => {
+    if (tipoInicial === "empresa")
+      return !docInicial || /^\d{13}$/.test(docInicial) ? "ruc" : "extranjera";
+    return !docInicial || /^\d{10}$/.test(docInicial) ? "cedula" : "pasaporte";
+  });
 
   const validarDocumento = () => {
     const doc = documento.trim().toUpperCase();
@@ -65,6 +210,7 @@ const GestionTokensPage = () => {
   };
 
   const cargarTokens = useCallback(async () => {
+    if (estado === "calificar") return;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -108,6 +254,11 @@ const GestionTokensPage = () => {
     setEstado(valor);
     setPagina(1);
   };
+
+  const pestanas = isColaborador
+    ? PESTANAS
+    : [...PESTANAS, { valor: "calificar", etiqueta: "Por calificar" }];
+  const enCalificar = estado === "calificar";
 
   // Si el documento ya está registrado, se trae el nombre
   const buscarNombre = async () => {
@@ -451,7 +602,7 @@ const GestionTokensPage = () => {
           </div>
 
           <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
-            {PESTANAS.map(({ valor, etiqueta }) => (
+            {pestanas.map(({ valor, etiqueta }) => (
               <button
                 key={valor}
                 type="button"
@@ -462,12 +613,20 @@ const GestionTokensPage = () => {
                     : "text-gray-700 hover:bg-gray-100"
                 }`}
               >
-                {etiqueta} ({datos.conteos[valor]})
+                {etiqueta}
+                {valor in datos.conteos ? ` (${datos.conteos[valor]})` : ""}
               </button>
             ))}
           </div>
 
-          {loading && datos.items.length === 0 ? (
+          {enCalificar ? (
+            <PorCalificar
+              recargar={recargarPendientes}
+              onCalificar={(t, d, n) =>
+                setCalificando({ tipo: t, documento: d, nombre: n })
+              }
+            />
+          ) : loading && datos.items.length === 0 ? (
             <div className="flex items-center justify-center py-8">
               <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
             </div>
@@ -556,6 +715,48 @@ const GestionTokensPage = () => {
                                 Eliminar
                               </button>
                             )}
+                            {tkn.usado && (
+                              <a
+                                href={`/registro/formulario/${tkn.token}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-600 hover:text-blue-800 text-xs underline"
+                              >
+                                Ver formulario
+                              </a>
+                            )}
+                            {tkn.usado && !isColaborador && (
+                              <>
+                                <Link
+                                  to={fichaDe(
+                                    tkn.tipo_esperado,
+                                    tkn.documento_esperado,
+                                  )}
+                                  className="text-gray-600 hover:text-gray-800 text-xs underline"
+                                >
+                                  Ver compareciente
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCalificando({
+                                      tipo: tkn.tipo_esperado,
+                                      documento: tkn.documento_esperado,
+                                      nombre: tkn.nombre_compareciente,
+                                    })
+                                  }
+                                  title="Calificar el riesgo"
+                                >
+                                  {tkn.riesgo_nivel ? (
+                                    <InsigniaRiesgo nivel={tkn.riesgo_nivel} />
+                                  ) : (
+                                    <span className="text-blue-600 hover:text-blue-800 text-xs underline">
+                                      Calificar
+                                    </span>
+                                  )}
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -566,7 +767,7 @@ const GestionTokensPage = () => {
             </div>
           )}
 
-          {datos.paginas > 1 && (
+          {!enCalificar && datos.paginas > 1 && (
             <div className="flex items-center justify-between pt-2 text-sm">
               <button
                 type="button"
@@ -592,6 +793,18 @@ const GestionTokensPage = () => {
           )}
         </div>
       </Card>
+
+      <ModalCalificacion
+        abierto={!!calificando}
+        tipo={calificando?.tipo}
+        documento={calificando?.documento}
+        nombre={calificando?.nombre}
+        onClose={() => setCalificando(null)}
+        onGuardado={() => {
+          cargarTokens();
+          setRecargarPendientes((n) => n + 1);
+        }}
+      />
     </div>
   );
 };

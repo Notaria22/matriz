@@ -90,6 +90,13 @@ class DeclaracionUAFE(Base):
         enum_column_type(CalidadParticipacion, "calidad_participacion"), nullable=True
     )
 
+    # Compraventa: valor del bien y cómo se paga (comprador) o cómo se pagó (vendedor).
+    # forma_pago: {"efectivo": 5000, "transferencia": 0, "cheque": 0, "credito": 180000}
+    valor_bien = Column(Numeric(14, 2), nullable=True)
+    forma_pago = Column(JSON, nullable=True)
+    # Donación: a quién dona o quién le dona [{nombres, documento, parentesco}]
+    donacion = Column(JSON, nullable=True)
+
     # Actividad e ingresos
     actividad_economica = Column(
         enum_column_type(ActividadEconomica, "actividad_economica"), nullable=True
@@ -118,6 +125,10 @@ class DeclaracionUAFE(Base):
     pep_fecha_inicio = Column(Date, nullable=True)
     pep_ya_no_ejerce = Column(Boolean, nullable=True)
     pep_fecha_fin = Column(Date, nullable=True)
+
+    # Si el caso exigía la situación patrimonial y por qué (efectivo, pep, nacionalidad...)
+    requiere_patrimonio = Column(Boolean, nullable=True)
+    motivos_patrimonio = Column(JSON, nullable=True)
 
     # Situación patrimonial: {inmuebles: [{tipo, ciudad, valor}], vehiculos: [{marca, modelo, placa, valor}], ...}
     patrimonio = Column(JSON, nullable=True)

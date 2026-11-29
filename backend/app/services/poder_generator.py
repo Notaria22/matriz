@@ -100,6 +100,7 @@ def procesar_compareciente_poder(persona, numero, es_apoderado=False):
         'divorciado': 'divorciado/a',
         'viudo': 'viudo/a',
         'union_libre': 'en unión libre',
+        'union_hecho': 'en unión de hecho',
     }
 
     if marital == 'casado' and not conyugue_comparece and razon_exclusion:

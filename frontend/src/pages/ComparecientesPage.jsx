@@ -1,20 +1,36 @@
-import { useEffect, useState } from "react";
-import { Button } from "../components/shared";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { Button, Card } from "../components/shared";
 import ComparecienteSearch from "../components/comparecientes/ComparecienteSearch";
 import ComparecienteCard from "../components/comparecientes/ComparecienteCard";
 import EmpresaCard from "../components/comparecientes/EmpresaCard";
 import RegistroInterno from "../components/registro/RegistroInterno";
 import VistaRegistro from "../components/registro/VistaRegistro";
 import HistorialUAFE from "../components/comparecientes/HistorialUAFE";
+import { PanelCalificacion } from "../components/registro/CalificacionRiesgo";
 import { apiFetch } from "../config/api";
 import API_CONFIG from "../config/api";
 import { useToast } from "../hooks/useToast";
 import { transformToCamelCase } from "../utils/transformPartyData";
-import { Plus, Edit, ArrowLeft, User, Building2, Printer } from "lucide-react";
+import {
+  Plus,
+  Edit,
+  ArrowLeft,
+  User,
+  Building2,
+  Printer,
+  AlertTriangle,
+} from "lucide-react";
 
 const ComparecientesPage = () => {
+  const navigate = useNavigate();
+  // El compareciente abierto queda en la URL (?tipo=persona&doc=...): al volver
+  // atrás desde otra pantalla se carga solo, sin buscarlo de nuevo.
+  const [searchParams, setSearchParams] = useSearchParams();
   // 'persona' | 'empresa'
-  const [entityType, setEntityType] = useState("persona");
+  const [entityType, setEntityType] = useState(
+    searchParams.get("tipo") === "empresa" ? "empresa" : "persona",
+  );
 
   // Estados compartidos por los dos modos
   const [view, setView] = useState("search"); // 'search' | 'create' | 'edit' | 'view'
@@ -25,11 +41,14 @@ const ComparecientesPage = () => {
   const [documentoEditar, setDocumentoEditar] = useState("");
   // Último formulario llenado (se muestra en el orden del formulario)
   const [registroVigente, setRegistroVigente] = useState(null);
+  // cargando | si | no: si no hay formulario, se avisa en vez de ocultar "Imprimir"
+  const [estadoVigente, setEstadoVigente] = useState("cargando");
   const toast = useToast();
 
   // ─── Helpers de navegación ───────────────────────────────────────────────
   const handleBackToSearch = () => {
     setView("search");
+    setSearchParams({}, { replace: true });
     if (entityType === "persona") setCurrentPersona(null);
     else setCurrentEmpresa(null);
   };
@@ -38,9 +57,13 @@ const ComparecientesPage = () => {
     if (type === entityType) return;
     setEntityType(type);
     setView("search");
+    setSearchParams({}, { replace: true });
     setCurrentPersona(null);
     setCurrentEmpresa(null);
   };
+
+  const recordarEnUrl = (tipo, documento) =>
+    setSearchParams({ tipo, doc: documento }, { replace: true });
 
   const documentoActual =
     entityType === "persona"
@@ -51,12 +74,17 @@ const ComparecientesPage = () => {
     if (view !== "view" || !documentoActual) return;
     let cancelado = false;
     setRegistroVigente(null);
+    setEstadoVigente("cargando");
     apiFetch(
       `/api/registro/vigente/${entityType}/${encodeURIComponent(documentoActual)}`,
     )
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => !cancelado && setRegistroVigente(data))
-      .catch(() => !cancelado && setRegistroVigente(null));
+      .then((data) => {
+        if (cancelado) return;
+        setRegistroVigente(data);
+        setEstadoVigente(data ? "si" : "no");
+      })
+      .catch(() => !cancelado && setEstadoVigente("no"));
     return () => {
       cancelado = true;
     };
@@ -79,6 +107,7 @@ const ComparecientesPage = () => {
         const data = await response.json();
         setCurrentPersona(transformToCamelCase(data));
         setView("view");
+        recordarEnUrl("persona", data.document_number);
       } else if (response.status === 404) {
         toast.info("Compareciente no encontrado. Puede crear uno nuevo.");
         setCurrentPersona(null);
@@ -96,6 +125,7 @@ const ComparecientesPage = () => {
   const handlePersonaSuccess = (data) => {
     setCurrentPersona(transformToCamelCase(data));
     setView("view");
+    if (data?.document_number) recordarEnUrl("persona", data.document_number);
   };
 
   // ─── Lógica Empresa ──────────────────────────────────────────────────────
@@ -109,6 +139,7 @@ const ComparecientesPage = () => {
         const data = await response.json();
         setCurrentEmpresa(transformToCamelCase(data));
         setView("view");
+        recordarEnUrl("empresa", data.ruc);
       } else if (response.status === 404) {
         toast.info("Empresa no encontrada. Puede registrar una nueva.");
         setCurrentEmpresa(null);
@@ -126,7 +157,32 @@ const ComparecientesPage = () => {
   const handleEmpresaSuccess = (data) => {
     setCurrentEmpresa(transformToCamelCase(data));
     setView("view");
+    if (data?.ruc) recordarEnUrl("empresa", data.ruc);
   };
+
+  // Al llegar con ?doc= (volver atrás, o desde Registro de Clientes), se abre solo
+  const abiertoDeUrl = useRef(false);
+  useEffect(() => {
+    if (abiertoDeUrl.current) return;
+    abiertoDeUrl.current = true;
+    const doc = searchParams.get("doc");
+    if (!doc) return;
+    if (searchParams.get("tipo") === "empresa") handleSearchEmpresa(doc);
+    else handleSearchPersona(doc);
+    // solo al abrir la página
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const nombreActual =
+    entityType === "persona"
+      ? [currentPersona?.names, currentPersona?.lastNames]
+          .filter(Boolean)
+          .join(" ")
+      : currentEmpresa?.razonSocial;
+  const enviarLink = () =>
+    navigate(
+      `/registro?tipo=${entityType}&doc=${encodeURIComponent(documentoActual)}&nombre=${encodeURIComponent(nombreActual || "")}`,
+    );
 
   // ─── Render ──────────────────────────────────────────────────────────────
   const isPersona = entityType === "persona";
@@ -211,7 +267,7 @@ const ComparecientesPage = () => {
                   </li>
                   <li>• Si no existe, podrá crear uno nuevo</li>
                   <li>
-                    • "Actualizar" abre el formulario completo y crea una
+                    • "Editar" abre el formulario completo y crea una
                     declaración nueva
                   </li>
                 </ul>
@@ -302,9 +358,38 @@ const ComparecientesPage = () => {
               icon={<Edit className="w-5 h-5" />}
               onClick={() => setView("edit")}
             >
-              {isPersona ? "Actualizar Compareciente" : "Actualizar Empresa"}
+              {isPersona ? "Editar Compareciente" : "Editar Empresa"}
             </Button>
           </div>
+
+          {estadoVigente === "no" && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 flex flex-wrap items-start justify-between gap-3">
+              <p className="flex items-start gap-2 max-w-2xl">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                Este compareciente no tiene un formulario que se pueda imprimir:
+                se registró por otro camino o con una versión anterior del
+                sistema. Envíele un enlace para que revise sus datos (le llegan
+                precargados) y lo envíe.
+              </p>
+              <button
+                type="button"
+                onClick={enviarLink}
+                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-medium"
+              >
+                Generar enlace
+              </button>
+            </div>
+          )}
+
+          <Card title="Calificación de riesgo">
+            <PanelCalificacion
+              key={`${entityType}-${documentoActual}`}
+              tipo={entityType}
+              documento={documentoActual}
+              onGenerarLink={enviarLink}
+              onEditar={() => setView("edit")}
+            />
+          </Card>
 
           {isPersona && currentPersona?.representanteLegalDe?.length > 0 && (
             <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-900">
@@ -324,7 +409,7 @@ const ComparecientesPage = () => {
           )}
 
           {registroVigente ? (
-            <VistaRegistro registro={registroVigente} />
+            <VistaRegistro registro={registroVigente} mostrarAlertas />
           ) : isPersona ? (
             <ComparecienteCard data={currentPersona} showPartner={true} />
           ) : (
