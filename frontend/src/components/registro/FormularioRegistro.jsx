@@ -4234,6 +4234,9 @@ const FormularioRegistro = ({
   textoBoton = "Enviar mis datos",
   onCancelar = null,
   patrimonioObligatorio = false, // calificado con riesgo medio alto o mayor
+  // Solo el personal de la notaría ve por qué es obligatoria; el cliente nunca
+  // debe enterarse de su calificación
+  mostrarAvisoRiesgo = false,
 }) => {
   const inicioRef = useRef(null);
   const [tipoRegistro, setTipoRegistro] = useState(tipo || "persona");
@@ -4916,7 +4919,7 @@ const FormularioRegistro = ({
                   mostrarEstadoCivil={true}
                   mostrarRolTramite={true}
                   mostrarPatrimonio={patTitular}
-                  avisoPatrimonio={patrimonioObligatorio}
+                  avisoPatrimonio={mostrarAvisoRiesgo && patrimonioObligatorio}
                 />
               )}
 
@@ -5166,7 +5169,7 @@ const FormularioRegistro = ({
               errors={errors}
               documentoFijo={documentoFijo}
               mostrarPatrimonio={patEmpresa}
-              avisoPatrimonio={patrimonioObligatorio}
+              avisoPatrimonio={mostrarAvisoRiesgo && patrimonioObligatorio}
             />
           )}
 

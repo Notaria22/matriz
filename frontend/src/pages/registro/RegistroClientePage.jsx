@@ -34,7 +34,7 @@ const RegistroClientePage = () => {
                 documento: data.documento,
                 tipo_documento: data.tipo_documento,
                 precarga_disponible: data.precarga_disponible,
-                patrimonio_obligatorio: data.patrimonio_obligatorio,
+                pide_patrimonio: data.pide_patrimonio,
               }
             : { valido: false, mensaje: data.mensaje },
         );
@@ -235,7 +235,7 @@ const RegistroClientePage = () => {
         tipoDocumento={tokenInfo.tipo_documento}
         documentoFijo
         datosIniciales={datosIniciales}
-        patrimonioObligatorio={!!tokenInfo.patrimonio_obligatorio}
+        patrimonioObligatorio={!!tokenInfo.pide_patrimonio}
         onEnviar={enviar}
       />
     </div>

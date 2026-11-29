@@ -290,7 +290,7 @@ def verificar_token(token: str, db: Session = Depends(get_db)):
         documento=token_obj.documento_esperado,
         tipo_documento=token_obj.documento_tipo_esperado,
         precarga_disponible=sujeto is not None,
-        patrimonio_obligatorio=sujeto is not None and riesgo.es_riesgo_alto(sujeto.riesgo_nivel),
+        pide_patrimonio=sujeto is not None and riesgo.es_riesgo_alto(sujeto.riesgo_nivel),
     )
 
 

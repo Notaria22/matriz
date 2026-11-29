@@ -260,6 +260,7 @@ const RegistroInterno = ({
       documentoFijo
       datosIniciales={datosIniciales}
       patrimonioObligatorio={patrimonioObligatorio}
+      mostrarAvisoRiesgo
       encabezado={false}
       textoBoton={modo === "actualizar" ? "Guardar actualización" : "Guardar"}
       onEnviar={enviar}

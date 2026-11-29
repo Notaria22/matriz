@@ -402,9 +402,7 @@ const GestionUsuariosPage = () => {
             >
               <option value="notaria">Notaría</option>
               <option value="lexdata">Lexdata</option>
-              <option value="colaborador">
-                Colaborador (abogado externo: solo crea y envía links)
-              </option>
+              <option value="colaborador">Colaborador externo</option>
               <option value="admin">Administrador</option>
             </select>
           </FormField>

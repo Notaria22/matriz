@@ -61,8 +61,9 @@ class TokenInfo(BaseModel):
     tipo_documento: Optional[str] = None
     # Ya tiene datos guardados: puede cargarlos confirmando la fecha de nacimiento
     precarga_disponible: bool = False
-    # Calificado con riesgo medio alto o mayor: la situación patrimonial es obligatoria
-    patrimonio_obligatorio: bool = False
+    # La situación patrimonial es obligatoria (por la calificación de riesgo, que
+    # el cliente no debe conocer: por eso el nombre no la menciona)
+    pide_patrimonio: bool = False
 
 
 class VerificarPrecarga(BaseModel):
