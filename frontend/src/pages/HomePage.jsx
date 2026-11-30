@@ -65,7 +65,7 @@ const HomePage = () => {
           </p>
         </div>
         <div className="w-72">
-          <img src="./logo.svg" />
+          <img src="/logo.svg" />
         </div>
       </div>
 

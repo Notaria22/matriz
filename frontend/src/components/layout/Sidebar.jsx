@@ -82,7 +82,7 @@ const Sidebar = () => {
     <div className="w-64 bg-white h-screen shadow-lg flex flex-col fixed left-0 top-0">
       {/* Logo / Header */}
       <div className="p-6 border-b">
-        <img src="./matriz-logo.png" alt="" />
+        <img src="/matriz-logo.png" alt="" />
       </div>
 
       {/* User Info */}
