@@ -94,6 +94,8 @@ class DeclaracionUAFE(Base):
     # forma_pago: {"efectivo": 5000, "transferencia": 0, "cheque": 0, "credito": 180000}
     valor_bien = Column(Numeric(14, 2), nullable=True)
     forma_pago = Column(JSON, nullable=True)
+    # Paga a través de un tercero: {nombre, tipo_documento, numero_documento}
+    tercero_pago = Column(JSON, nullable=True)
     # Donación: a quién dona o quién le dona [{nombres, documento, parentesco}]
     donacion = Column(JSON, nullable=True)
 

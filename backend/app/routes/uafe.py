@@ -60,7 +60,7 @@ def _uafe_persona(decl, tiene_pareja: bool = True) -> dict:
         "pep_fecha_inicio", "pep_grado_relacion", "pep_relacion_tipo", "pep_ya_no_ejerce",
         "pep_fecha_fin", "situacion_patrimonial", "rol_tramite", "rol_tramite_otro", "calidad_participacion",
         "conyugue_comparece", "razon_exclusion_conyugue",
-        "valor_bien", "forma_pago", "donacion", "requiere_patrimonio", "motivos_patrimonio",
+        "valor_bien", "forma_pago", "tercero_pago", "donacion", "requiere_patrimonio", "motivos_patrimonio",
     ]
     bloque = {c: d.get(c) for c in campos}
     if not tiene_pareja:
@@ -210,6 +210,7 @@ def consultar_uafe(
                 "situacion_patrimonial": d.get("situacion_patrimonial"),
                 "valor_bien": d.get("valor_bien"),
                 "forma_pago": d.get("forma_pago"),
+                "tercero_pago": d.get("tercero_pago"),
                 "donacion": d.get("donacion"),
                 "requiere_patrimonio": d.get("requiere_patrimonio"),
                 "motivos_patrimonio": d.get("motivos_patrimonio"),

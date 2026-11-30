@@ -81,7 +81,8 @@ def errores_residencia(obj, prefijo: str = "") -> list[tuple[str, str]]:
 
 
 # Formas de pago de una compraventa y parentescos de una donación
-FORMAS_PAGO = ("efectivo", "transferencia", "cheque", "credito")
+FORMAS_PAGO = ("efectivo", "transferencia", "cheque", "credito", "tercero")
+TIPOS_DOCUMENTO_TERCERO = ("cedula", "pasaporte", "ruc")
 PARENTESCOS = (
     "padre_madre", "hijo", "hermano", "conyuge", "abuelo", "nieto", "tio", "sobrino",
     "primo", "otro_familiar", "amigo", "colaborador", "otro_no_familiar",
@@ -124,6 +125,11 @@ def errores_tramite(obj) -> list[tuple[str, str]]:
         elif valor and abs(sum(montos.values()) - valor) > 1:
             errores.append(("forma_pago", "Los montos de la forma de pago deben sumar el valor del bien."))
         obj.forma_pago = {k: float(v) for k, v in montos.items()} or None
+        tercero = obj.tercero_pago
+        obj.tercero_pago = None
+        if "tercero" in montos:
+            errores_t, obj.tercero_pago = _tercero(tercero)
+            errores.extend(errores_t)
         obj.donacion = None
     elif rol in ROLES_GRATUITOS:
         personas = []
@@ -145,7 +151,29 @@ def errores_tramite(obj) -> list[tuple[str, str]]:
         obj.valor_bien = obj.forma_pago = obj.origen_fondos = None
     else:
         obj.valor_bien = obj.forma_pago = obj.donacion = None
+    if rol not in ROLES_ONEROSOS:
+        obj.tercero_pago = None
     return errores
+
+
+def _tercero(datos) -> tuple[list[tuple[str, str]], dict | None]:
+    """Quien paga por el compareciente: nombre o razón social y su documento."""
+    datos = datos if isinstance(datos, dict) else {}
+    nombre = " ".join(str(datos.get("nombre") or "").split()).upper()
+    tipo = datos.get("tipo_documento") or ""
+    numero = str(datos.get("numero_documento") or "").strip().upper()
+    errores = []
+    if len(nombre) < 3:
+        errores.append(("tercero_nombre", "Escriba el nombre o la razón social de quien paga."))
+    if tipo not in TIPOS_DOCUMENTO_TERCERO:
+        errores.append(("tercero_tipo_documento", "Seleccione el tipo de documento."))
+    elif tipo == "cedula" and not re.fullmatch(r"\d{10}", numero):
+        errores.append(("tercero_numero_documento", "La cédula debe tener 10 dígitos."))
+    elif tipo == "ruc" and not re.fullmatch(r"\d{13}", numero):
+        errores.append(("tercero_numero_documento", "El RUC debe tener 13 dígitos."))
+    elif tipo == "pasaporte" and not re.fullmatch(r"[A-Z0-9]{6,13}", numero):
+        errores.append(("tercero_numero_documento", "El pasaporte debe tener entre 6 y 13 letras o números."))
+    return errores, {"nombre": nombre, "tipo_documento": tipo, "numero_documento": numero}
 
 
 def normalizar_numero_casa(v):
@@ -201,6 +229,7 @@ class PartyBase(BaseModel):
     origen_fondos: Optional[str] = Field(None, max_length=3000)
     valor_bien: Optional[Decimal] = Field(None, ge=0, le=Decimal("999999999999"))
     forma_pago: Optional[dict[str, Any]] = None
+    tercero_pago: Optional[dict[str, Any]] = None
     donacion: Optional[list[Any]] = None
     # Los calcula el backend según las reglas de riesgo
     requiere_patrimonio: Optional[bool] = None

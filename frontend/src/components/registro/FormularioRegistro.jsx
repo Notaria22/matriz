@@ -211,6 +211,7 @@ const personaInicial = () => ({
   valor_bien: "",
   forma_pago_lista: [],
   forma_pago_montos: {},
+  tercero_pago: { nombre: "", tipo_documento: "", numero_documento: "" },
   donacion: [],
   conyugue_comparece: true,
   razon_exclusion_conyugue: "",
@@ -256,6 +257,7 @@ const empresaInicial = () => ({
   valor_bien: "",
   forma_pago_lista: [],
   forma_pago_montos: {},
+  tercero_pago: { nombre: "", tipo_documento: "", numero_documento: "" },
   donacion: [],
   origen_fondos_lista: [],
   origen_fondos_detalle: {},
@@ -468,6 +470,10 @@ const ETIQUETAS = {
   forma_pago_transferencia: "Monto por transferencia",
   forma_pago_cheque: "Monto en cheque",
   forma_pago_credito: "Monto del crédito",
+  forma_pago_tercero: "Monto que paga el tercero",
+  tercero_nombre: "Nombre de quien paga",
+  tercero_tipo_documento: "Tipo de documento de quien paga",
+  tercero_numero_documento: "Documento de quien paga",
   donacion: "Personas de la donación",
   sociedad_conyugal: "Sociedad conyugal",
   es_pep: "¿Es PEP?",
@@ -2228,6 +2234,65 @@ const errorDe = (errors, campo) =>
     <p className="text-red-500 text-xs mt-1">{errors[campo]}</p>
   ) : null;
 
+// Quien paga por el compareciente (persona o empresa): nombre y documento
+const DatosTercero = ({ datos, onChange, errors, prefijo = "" }) => {
+  const p = prefijo;
+  const t = datos[`${p}tercero_pago`] || {};
+  const cambiar = (campo, valor) =>
+    onChange(`${p}tercero_pago`, { ...t, [campo]: valor });
+  return (
+    <div className="ml-6 mt-1 p-3 border border-gray-200 rounded-lg bg-white grid grid-cols-2 gap-3">
+      <div className="col-span-2">
+        <label className="requerido block text-xs font-medium text-gray-700 mb-1">
+          Nombres y apellidos o razón social de quien paga
+        </label>
+        <input
+          type="text"
+          value={t.nombre || ""}
+          onChange={(e) => cambiar("nombre", e.target.value.toUpperCase())}
+          className={inputClass(errors, `${p}tercero_nombre`)}
+          data-campo={`${p}tercero_nombre`}
+          maxLength={200}
+        />
+        {errorDe(errors, `${p}tercero_nombre`)}
+      </div>
+      <div>
+        <label className="requerido block text-xs font-medium text-gray-700 mb-1">
+          Tipo de documento
+        </label>
+        <select
+          value={t.tipo_documento || ""}
+          onChange={(e) => cambiar("tipo_documento", e.target.value)}
+          className={inputClass(errors, `${p}tercero_tipo_documento`)}
+          data-campo={`${p}tercero_tipo_documento`}
+        >
+          <option value="">Seleccione</option>
+          <option value="cedula">Cédula</option>
+          <option value="pasaporte">Pasaporte</option>
+          <option value="ruc">RUC</option>
+        </select>
+        {errorDe(errors, `${p}tercero_tipo_documento`)}
+      </div>
+      <div>
+        <label className="requerido block text-xs font-medium text-gray-700 mb-1">
+          Número de documento
+        </label>
+        <input
+          type="text"
+          value={t.numero_documento || ""}
+          onChange={(e) =>
+            cambiar("numero_documento", e.target.value.toUpperCase().trim())
+          }
+          className={inputClass(errors, `${p}tercero_numero_documento`)}
+          data-campo={`${p}tercero_numero_documento`}
+          maxLength={13}
+        />
+        {errorDe(errors, `${p}tercero_numero_documento`)}
+      </div>
+    </div>
+  );
+};
+
 // Compraventa: valor del bien y cómo se paga (comprador) o cómo se pagó (vendedor)
 const SeccionPago = ({ datos, onChange, errors, prefijo = "", esEmpresa }) => {
   const p = prefijo;
@@ -2306,6 +2371,14 @@ const SeccionPago = ({ datos, onChange, errors, prefijo = "", esEmpresa }) => {
                   />
                   {errorDe(errors, `${p}forma_pago_${f.valor}`)}
                 </div>
+              )}
+              {f.valor === "tercero" && lista.includes("tercero") && (
+                <DatosTercero
+                  datos={datos}
+                  onChange={onChange}
+                  errors={errors}
+                  prefijo={p}
+                />
               )}
             </div>
           ))}
@@ -3701,6 +3774,10 @@ const prepararUAFE = (datos, p = "") => {
       : null,
     [`${p}valor_bien`]: oneroso ? datos[`${p}valor_bien`] || null : null,
     [`${p}forma_pago`]: oneroso ? formaPagoDe(datos, p) : null,
+    [`${p}tercero_pago`]:
+      oneroso && (datos[`${p}forma_pago_lista`] || []).includes("tercero")
+        ? datos[`${p}tercero_pago`]
+        : null,
     [`${p}donacion`]: gratuito
       ? (datos[`${p}donacion`] || [])
           .map((x) => ({
@@ -3919,6 +3996,25 @@ const validarPago = (datos, p = "") => {
   if (lista.length === 0) {
     e[`${p}forma_pago`] = "Seleccione cómo se paga el bien.";
     return e;
+  }
+  if (lista.includes("tercero")) {
+    const t = datos[`${p}tercero_pago`] || {};
+    const numero = (t.numero_documento || "").trim().toUpperCase();
+    if ((t.nombre || "").trim().length < 3)
+      e[`${p}tercero_nombre`] =
+        "Escriba el nombre o la razón social de quien paga.";
+    if (!t.tipo_documento)
+      e[`${p}tercero_tipo_documento`] = "Seleccione el tipo de documento.";
+    else if (t.tipo_documento === "cedula" && !/^\d{10}$/.test(numero))
+      e[`${p}tercero_numero_documento`] = "La cédula debe tener 10 dígitos.";
+    else if (t.tipo_documento === "ruc" && !/^\d{13}$/.test(numero))
+      e[`${p}tercero_numero_documento`] = "El RUC debe tener 13 dígitos.";
+    else if (
+      t.tipo_documento === "pasaporte" &&
+      !/^[A-Z0-9]{6,13}$/.test(numero)
+    )
+      e[`${p}tercero_numero_documento`] =
+        "El pasaporte debe tener entre 6 y 13 letras o números.";
   }
   if (lista.length > 1) {
     const montos = datos[`${p}forma_pago_montos`] || {};

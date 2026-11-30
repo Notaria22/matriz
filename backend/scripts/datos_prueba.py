@@ -123,6 +123,42 @@ def patrimonio(completo=False):
     }
 
 
+def tramite(prefijo="", rol=None):
+    """Valor y forma de pago en compraventas; personas de la donación en donaciones."""
+    p = prefijo
+    if rol in ("vendedor", "adquirente"):
+        valor = random.randint(40, 350) * 1000
+        forma = random.choice(["transferencia", "credito", "mixto", "efectivo", "tercero"])
+        datos = {f"{p}valor_bien": str(valor)}
+        if forma == "mixto":
+            credito = valor * random.choice([60, 70, 80]) // 100
+            pago = {"credito": credito, "transferencia": valor - credito}
+        elif forma == "efectivo":
+            # Desde 1.000 USD en efectivo se pide la situación patrimonial
+            efectivo = random.choice([500, 900, 1500, 8000])
+            pago = {"efectivo": efectivo, "transferencia": valor - efectivo}
+        elif forma == "tercero":
+            tercero = valor * random.choice([20, 50]) // 100
+            pago = {"tercero": tercero, "transferencia": valor - tercero}
+            datos[f"{p}tercero_pago"] = random.choice([
+                {"nombre": f"{random.choice(NOMBRES_M + NOMBRES_F)} {random.choice(APELLIDOS)}",
+                 "tipo_documento": "cedula", "numero_documento": cedula("17")},
+                {"nombre": random.choice(EMPRESAS) + " S.A.",
+                 "tipo_documento": "ruc", "numero_documento": ruc_sociedad("17")},
+            ])
+        else:
+            pago = {forma: valor}
+        datos[f"{p}forma_pago"] = pago
+        return datos
+    if rol in ("tradente_gratuito", "adquirente_gratuito"):
+        return {f"{p}donacion": [{
+            "nombres": f"{random.choice(NOMBRES_M + NOMBRES_F)} {random.choice(APELLIDOS)}",
+            "documento": cedula("17"),
+            "parentesco": random.choice(["hijo", "padre_madre", "hermano", "amigo"]),
+        }]}
+    return {}
+
+
 def uafe(prefijo="", rol=None, pep_probable=True, patrimonio_completo=False):
     actividad = random.choice(ACTIVIDADES)
     es_pep = pep_probable and random.random() < 0.15
@@ -130,12 +166,14 @@ def uafe(prefijo="", rol=None, pep_probable=True, patrimonio_completo=False):
         f"{prefijo}actividad_economica": actividad,
         f"{prefijo}empresa_trabajo": "Banco del Pacífico" if actividad == "empleado" else None,
         f"{prefijo}ingreso_mensual": str(random.choice([800, 1200, 1800, 2500, 4000, 7500])),
-        f"{prefijo}rol_tramite": rol or random.choice(["vendedor", "adquirente", "otro"]),
+        f"{prefijo}rol_tramite": rol,
         f"{prefijo}origen_fondos": "; ".join(random.sample(ORIGENES, random.randint(1, 2))),
         f"{prefijo}rol_tramite_otro": random.choice(["Poderdante", "Mandante", "Fiador"]),
         f"{prefijo}es_pep": es_pep,
         f"{prefijo}es_pep_indirecto": None if es_pep else False,
-        f"{prefijo}patrimonio": patrimonio(patrimonio_completo),
+        # Completa siempre: el backend la descarta si el caso no la pide
+        f"{prefijo}patrimonio": patrimonio(True),
+        **tramite(prefijo, rol),
     }
     if es_pep:
         datos.update({
@@ -158,7 +196,7 @@ def persona(genero=None, estado=None, provincia_cod=None):
         "names": nombre,
         "last_names": apellidos,
         "gender": genero,
-        "marital_status": estado or random.choice(["soltero", "casado", "divorciado", "viudo"]),
+        "marital_status": estado or random.choice(["soltero", "casado", "divorciado", "viudo", "union_hecho"]),
         "nationality": "ecuatoriana",
         "birth_date": fecha_nacimiento(),
         "email": f"{nombre.split()[0].lower()}.{apellidos.split()[0].lower()}{random.randint(1, 999)}@ejemplo.com"
@@ -173,13 +211,15 @@ def persona(genero=None, estado=None, provincia_cod=None):
 
 def envio_persona():
     titular = persona()
-    rol = random.choice(["vendedor", "adquirente", "otro"])
+    rol = random.choice(["vendedor", "adquirente", "vendedor", "adquirente",
+                         "tradente_gratuito", "adquirente_gratuito", "otro"])
     titular.update(uafe(rol=rol))
     payload = {"tipo": "persona", "calidad_participacion": "propios_derechos",
                "titular": titular, "acepta_condiciones": True, "acepta_privacidad": True}
-    if titular["marital_status"] == "casado":
+    if titular["marital_status"] in ("casado", "union_hecho"):
         if random.random() < 0.8:
-            conyuge = persona(genero="femenino" if titular["gender"] == "masculino" else "masculino", estado="casado")
+            conyuge = persona(genero="femenino" if titular["gender"] == "masculino" else "masculino",
+                              estado=titular["marital_status"])
             conyuge.update({k: titular[k] for k in titular if k in (
                 "province", "canton", "parroquia", "sector", "main_street",
                 "secondary_street", "number_street", "referencia")})
@@ -208,7 +248,6 @@ def envio_empresa():
         "actividad_empresa": random.choice(["Construcción", "Comercio al por mayor", "Servicios inmobiliarios"]),
         "ingreso_mensual": str(random.randint(20, 300) * 1000),
         "egreso_mensual": str(random.randint(10, 200) * 1000),
-        "rol_tramite": random.choice(["vendedor", "adquirente"]),
         "origen_fondos": "Utilidades del negocio",
         "controlada_supercias": True,
         "rep_position": random.choice(["Gerente General", "Presidente"]),
@@ -222,6 +261,8 @@ def envio_empresa():
         "rep_origen_fondos": None,
         "patrimonio": patrimonio(completo=True),
     }
+    rol = random.choice(["vendedor", "adquirente"])
+    empresa.update(rol_tramite=rol, **tramite("", rol))
     if random.random() < 0.5:
         empresa["socios_modalidad"] = "lista"
         empresa["socios"] = [

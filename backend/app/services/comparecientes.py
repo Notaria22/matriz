@@ -40,7 +40,7 @@ PARTY_IDENTIDAD = [
 ]
 
 # Del trámite: no se precargan ni los declara el representante legal por sí mismo
-CAMPOS_TRAMITE = ["valor_bien", "forma_pago", "donacion"]
+CAMPOS_TRAMITE = ["valor_bien", "forma_pago", "tercero_pago", "donacion"]
 
 UAFE_PERSONA = [
     "actividad_economica", "actividad_economica_otra", "empresa_trabajo", "ingreso_mensual", "rol_tramite", "rol_tramite_otro",

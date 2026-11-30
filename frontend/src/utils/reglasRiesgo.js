@@ -12,6 +12,7 @@ export const FORMAS_PAGO = [
   { valor: "transferencia", etiqueta: "Transferencia o depósito bancario" },
   { valor: "cheque", etiqueta: "Cheque" },
   { valor: "credito", etiqueta: "Crédito hipotecario o bancario" },
+  { valor: "tercero", etiqueta: "A través de un tercero" },
 ];
 
 export const PARENTESCOS = [
@@ -139,6 +140,7 @@ const motivosTramite = (tramite, reglas, p = "") => {
   if (ROLES_ONEROSOS.includes(rol)) {
     const pago = formaPagoDe(tramite, p);
     if (num(pago.efectivo) >= reglas.umbral_efectivo) motivos.push("efectivo");
+    if (num(pago.tercero) > 0) motivos.push("tercero");
     if (rol === "adquirente") {
       const sinCredito = num(tramite[`${p}valor_bien`]) - num(pago.credito);
       const ingreso = num(tramite[`${p}ingreso_mensual`]);

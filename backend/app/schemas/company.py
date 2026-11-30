@@ -90,6 +90,7 @@ class CompanyBase(BaseModel):
     origen_fondos: Optional[str] = Field(None, max_length=3000)
     valor_bien: Optional[Decimal] = Field(None, ge=0, le=Decimal("999999999999"))
     forma_pago: Optional[dict[str, Any]] = None
+    tercero_pago: Optional[dict[str, Any]] = None
     donacion: Optional[list[Any]] = None
     # Los calcula el backend según las reglas de riesgo
     requiere_patrimonio: Optional[bool] = None

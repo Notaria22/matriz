@@ -278,6 +278,24 @@ const UAFE = ({
               etiqueta={rol === "adquirente" ? "Forma de pago" : "Cómo lo pagó"}
               valor={formaPagoTexto(d[`${p}forma_pago`])}
             />
+            {d[`${p}tercero_pago`] && (
+              <Campo
+                etiqueta="Paga a través de"
+                valor={[
+                  d[`${p}tercero_pago`].nombre,
+                  [
+                    { cedula: "Cédula", pasaporte: "Pasaporte", ruc: "RUC" }[
+                      d[`${p}tercero_pago`].tipo_documento
+                    ],
+                    d[`${p}tercero_pago`].numero_documento,
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                ]
+                  .filter(Boolean)
+                  .join(" — ")}
+              />
+            )}
           </>
         )}
         {p !== "rep_" &&

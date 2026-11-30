@@ -4,7 +4,9 @@ Reglas de riesgo de la notaría para pedir la situación patrimonial.
 La situación patrimonial solo se pide (y es obligatoria) cuando el caso cumple
 al menos una de estas condiciones; en los demás casos no se muestra:
 
-  - efectivo:     paga, o pagó el bien que vende, con 10.000 USD o más en efectivo
+  - efectivo:     paga, o pagó el bien que vende, con 1.000 USD o más en efectivo
+                  (desde 1.000 USD la ley exige medios electrónicos)
+  - tercero:      paga, o pagó el bien que vende, a través de un tercero
   - ingresos:     lo que el comprador paga sin crédito supera N meses de su ingreso
   - donacion:     dona a, o recibe de, alguien que no es su familiar
   - pep:          es PEP o tiene relación con un PEP
@@ -28,7 +30,7 @@ from app.models.riesgo import ListaRiesgo
 from app.schemas.party import FORMAS_PAGO, PARENTESCOS, ROLES_GRATUITOS, ROLES_ONEROSOS
 from app.utils.nacionalidades import PAISES_NACIONALIDADES, clave_pais, pais_de_nacionalidad
 
-UMBRAL_EFECTIVO = 10000
+UMBRAL_EFECTIVO = 1000
 MESES_INGRESO = 60
 
 # Parientes: una donación entre ellos no es sospechosa
@@ -41,6 +43,7 @@ NIVELES_ALTOS = {NivelRiesgo.medio_alto, NivelRiesgo.alto, NivelRiesgo.muy_alto}
 
 MOTIVOS_TEXTO = {
     "efectivo": f"Pago en efectivo de {UMBRAL_EFECTIVO:,} USD o más".replace(",", "."),
+    "tercero": "Paga a través de un tercero",
     "ingresos": "El valor del bien no guarda relación con sus ingresos",
     "donacion": "Donación con una persona que no es su familiar",
     "pep": "Es PEP o tiene relación con un PEP",
@@ -118,6 +121,8 @@ def motivos_tramite(tramite: Optional[dict], p: str = "") -> list[str]:
         pago = tramite.get(f"{p}forma_pago") or {}
         if isinstance(pago, dict) and _num(pago.get("efectivo")) >= UMBRAL_EFECTIVO:
             motivos.append("efectivo")
+        if isinstance(pago, dict) and _num(pago.get("tercero")) > 0:
+            motivos.append("tercero")
         if rol == "adquirente":
             valor = _num(tramite.get(f"{p}valor_bien"))
             credito = _num(pago.get("credito")) if isinstance(pago, dict) else Decimal(0)

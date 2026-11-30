@@ -55,13 +55,18 @@ const HomePage = () => {
 
   return (
     <div>
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900">
-          Bienvenido, {user?.nombre}
-        </h1>
-        <p className="text-gray-600 mt-2">
-          Sistema de generación de matrices y minutas notariales
-        </p>
+      <div className="flex justify-between">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold text-gray-900">
+            Bienvenido, {user?.nombre}
+          </h1>
+          <p className="text-gray-600 mt-2">
+            Sistema de generación de matrices y minutas notariales
+          </p>
+        </div>
+        <div className="w-72">
+          <img src="./logo.svg" />
+        </div>
       </div>
 
       {porCalificar > 0 && (
