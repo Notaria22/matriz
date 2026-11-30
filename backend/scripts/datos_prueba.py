@@ -11,6 +11,8 @@ Uso (en el msi-server):
     docker compose exec backend python scripts/datos_prueba.py --personas 40 --empresas 10
 Opciones:
     --semilla N   mismos datos cada vez (útil para repetir una prueba)
+    --alertas     solo crea un caso de cada alerta de riesgo, con la alerta en el
+                  apellido (p. ej. "PRUEBA EFECTIVO") para encontrarlos en el buscador
 """
 import argparse
 import os
@@ -276,11 +278,118 @@ def envio_empresa():
     return {"tipo": "empresa", "empresa": empresa, "acepta_condiciones": True, "acepta_privacidad": True}
 
 
+# ---------------------------------------------------------------------------
+# Un caso por cada alerta de riesgo (--alertas)
+# ---------------------------------------------------------------------------
+
+QUITO = {
+    "province": "Pichincha", "canton": "Quito", "parroquia": "Iñaquito", "sector": "La Carolina",
+    "main_street": "Av. Amazonas", "secondary_street": "Av. Naciones Unidas",
+    "number_street": "N36-152", "referencia": "Frente al parque La Carolina",
+}
+
+
+def caso_persona(alerta, rol="otro", **cambios):
+    """Persona sin ninguna alerta, a la que luego se le pone la que se quiere probar."""
+    titular = persona(estado="soltero", provincia_cod="17")
+    titular.update(QUITO)
+    titular["last_names"] = f"PRUEBA {alerta}"
+    titular.update(uafe(rol=rol, pep_probable=False))
+    titular.update({"ingreso_mensual": "4000", "es_pep": False, "es_pep_indirecto": False})
+    if rol in ("vendedor", "adquirente"):
+        titular.update({"valor_bien": "60000", "forma_pago": {"transferencia": 60000}, "tercero_pago": None})
+    titular.update(cambios)
+    return {"tipo": "persona", "calidad_participacion": "propios_derechos",
+            "titular": titular, "acepta_condiciones": True, "acepta_privacidad": True}
+
+
+PEP = {
+    "es_pep": True, "es_pep_indirecto": None, "pep_institucion": "Asamblea Nacional",
+    "pep_cargo": "Asesor", "pep_fecha_inicio": "2023-05-14", "pep_ya_no_ejerce": False,
+}
+
+
+def casos_alertas():
+    """(descripción, tipo, payload, calificar_alto)"""
+    casos = [
+        ("Pago en efectivo de 5.000", "persona", caso_persona(
+            "EFECTIVO", "adquirente", forma_pago={"efectivo": 5000, "transferencia": 55000}), False),
+        ("Paga a través de un tercero", "persona", caso_persona(
+            "TERCERO", "adquirente", forma_pago={"tercero": 20000, "transferencia": 40000},
+            tercero_pago={"nombre": "COMERCIAL ANDINA S.A.", "tipo_documento": "ruc",
+                          "numero_documento": ruc_sociedad("17")}), False),
+        ("Gana 600 y compra un bien de 250.000 sin crédito", "persona", caso_persona(
+            "INGRESOS", "adquirente", ingreso_mensual="600", valor_bien="250000",
+            forma_pago={"transferencia": 250000}), False),
+        ("Dona a un amigo", "persona", caso_persona(
+            "DONACION", "tradente_gratuito",
+            donacion=[{"nombres": "JORGE AMIGO VELASCO", "documento": cedula("17"), "parentesco": "amigo"}]), False),
+        ("Es PEP", "persona", caso_persona("PEP", **PEP), False),
+        ("Colombiano con pasaporte", "persona", caso_persona(
+            "NACIONALIDAD", document_type="pasaporte",
+            document_number=f"CO{random.randint(1000000, 9999999)}", nationality="colombiana"), False),
+        ("Domicilio en Machala", "persona", caso_persona(
+            "CIUDAD", province="El Oro", canton="Machala", parroquia=None), False),
+        ("Efectivo, PEP y domicilio en Guayaquil", "persona", caso_persona(
+            "VARIAS", "vendedor", forma_pago={"efectivo": 3000, "cheque": 57000},
+            province="Guayas", canton="Guayaquil", parroquia="Tarqui", **PEP), False),
+        ("Calificado alto y sin situación patrimonial", "persona", caso_persona("CALIFICACION"), True),
+    ]
+    empresa = envio_empresa()
+    e = empresa["empresa"]
+    e.update({
+        "ruc": f"J-{random.randint(10000000, 99999999)}-{random.randint(0, 9)}",
+        "razon_social": "PRUEBA PAIS INVERSIONES C.A.",
+        "es_extranjera": True, "pais_domicilio": "Venezuela", "ciudad_domicilio": "Caracas",
+        "direccion_extranjero": "Av. Francisco de Miranda, Torre Europa, piso 8, Chacao",
+        "phone": "+582129530000", "rol_tramite": "vendedor", "valor_bien": "150000",
+        "forma_pago": {"transferencia": 150000}, "tercero_pago": None,
+        "rep_es_pep": False, "rep_es_pep_indirecto": False,
+    })
+    for c, v in QUITO.items():
+        e[f"rep_{c}"] = v
+    casos.append(("Empresa extranjera domiciliada en Venezuela", "empresa", empresa, False))
+    return casos
+
+
+def crear_alertas(db, ctx, admin):
+    from datetime import datetime, timezone
+    from app.models.enums import NivelRiesgo, TipoSujeto
+    from app.models.riesgo import CalificacionRiesgo
+
+    for descripcion, tipo, payload, calificar in casos_alertas():
+        doc = payload["empresa"]["ruc"] if tipo == "empresa" else payload["titular"]["document_number"]
+        try:
+            _procesar(db, payload, ctx, tipo, doc)
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"   ✗ {descripcion}: {getattr(e, 'detail', e)}")
+            continue
+        sujeto = svc.buscar_company(db, doc) if tipo == "empresa" else svc.buscar_party(db, doc)
+        if calificar:
+            ahora = datetime.now(timezone.utc)
+            sujeto.riesgo_nivel = NivelRiesgo.alto
+            sujeto.riesgo_observacion = "Calificación de prueba"
+            sujeto.riesgo_calificado_por = admin.id
+            sujeto.riesgo_calificado_en = ahora
+            db.add(CalificacionRiesgo(
+                tipo_sujeto=TipoSujeto(tipo), party_id=sujeto.id, nivel=NivelRiesgo.alto,
+                observacion="Calificación de prueba", usuario_id=admin.id,
+                usuario=admin.username, fecha=ahora,
+            ))
+            db.commit()
+        decl = svc.ultima_declaracion(sujeto) if tipo == "empresa" else svc.declaracion_vigente_persona(sujeto)
+        motivos = ", ".join(decl.motivos_patrimonio or []) or ("calificacion" if calificar else "ninguno")
+        print(f"   ✓ {descripcion:<45} {doc:<16} alertas: {motivos}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Datos ficticios para el servidor de desarrollo")
     ap.add_argument("--personas", type=int, default=30)
     ap.add_argument("--empresas", type=int, default=8)
     ap.add_argument("--semilla", type=int, default=None)
+    ap.add_argument("--alertas", action="store_true", help="un caso de cada alerta de riesgo")
     args = ap.parse_args()
 
     if settings.ENTORNO.strip().lower() != "desarrollo":
@@ -293,6 +402,10 @@ def main():
         if admin is None:
             sys.exit("No hay usuarios. Primero corre: python create_admin.py")
         ctx = {"origen": OrigenDeclaracion.sistema_interno, "usuario": admin, "ip": None}
+        if args.alertas:
+            print("Casos de alertas de riesgo (búscalos por apellido PRUEBA ...):")
+            crear_alertas(db, ctx, admin)
+            return
 
         creados = {"persona": 0, "empresa": 0}
         for tipo, cantidad, generar in (("persona", args.personas, envio_persona),
