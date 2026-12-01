@@ -171,15 +171,47 @@ export const MODALIDADES_SOCIOS = [
   },
 ];
 
-export const ROLES_TRAMITE = {
-  vendedor:
-    "TRADENTE/S – VENDEDOR/ES – CEDENTE/S – ADJUDICANTE/S - ACREEDORES - OTORGANTES",
-  adquirente:
-    "ADQUIRIENTE/S – COMPRADOR/ES – CESIONARIO/S – ADJUDICATARIO/S - DEUDORES - BENEFICIARIOS",
-  tradente_gratuito: "TRADENTE/S A TÍTULO GRATUITO – DONANTE/S",
-  adquirente_gratuito: "ADQUIRIENTE/S A TÍTULO GRATUITO – DONATARIO/S",
-  otro: "OTRA FORMA EN LA QUE PARTICIPA EN EL TRÁMITE",
-};
+// Calidad en la que participa en el trámite (personas y empresas)
+export const OPCIONES_ROL_TRAMITE = [
+  {
+    valor: "vendedor",
+    titulo: "Tradentes a título oneroso",
+    descripcion:
+      "Quienes reciben un precio o pago, como vendedores, cedentes, acreedores, arrendadores, entre otros.",
+  },
+  {
+    valor: "adquirente",
+    titulo: "Adquirentes a título oneroso",
+    descripcion:
+      "Quienes pagan un precio o algún valor, como compradores, cesionarios, deudores, arrendatarios, entre otros.",
+  },
+  {
+    valor: "tradente_gratuito",
+    titulo: "Tradentes a título gratuito",
+    descripcion:
+      "Quienes no reciben un precio o pago, como donantes, cedentes, entre otros.",
+  },
+  {
+    valor: "adquirente_gratuito",
+    titulo: "Adquirentes a título gratuito",
+    descripcion:
+      "Quienes no realizan un pago, como donatarios, cesionarios, entre otros.",
+  },
+  {
+    valor: "otro",
+    titulo: "Otra forma en la que participa en el trámite",
+    descripcion: "",
+  },
+];
+
+export const ROLES_TRAMITE = Object.fromEntries(
+  OPCIONES_ROL_TRAMITE.map(({ valor, titulo, descripcion }) => [
+    valor,
+    descripcion
+      ? `${titulo}: ${descripcion.charAt(0).toLowerCase()}${descripcion.slice(1)}`
+      : titulo,
+  ]),
+);
 
 export const CALIDADES_PARTICIPACION = {
   propios_derechos: "Por sus propios derechos",

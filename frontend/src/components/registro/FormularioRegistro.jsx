@@ -16,6 +16,7 @@ import {
 import {
   CONDICIONES_JURIDICAS,
   MODALIDADES_SOCIOS,
+  OPCIONES_ROL_TRAMITE,
   ORIGENES_FONDOS,
   RAZONES_EXCLUSION_CONYUGUE,
   RELACIONES_PEP,
@@ -2199,36 +2200,6 @@ const SelectNacionalidad = ({ value, onChange, campo, errors }) => {
   );
 };
 
-const ROLES_PERSONA = [
-  {
-    v: "vendedor",
-    l: "TRADENTE/S – VENDEDOR/ES – CEDENTE/S – ADJUDICANTE/S - ACREEDORES - OTORGANTES",
-  },
-  {
-    v: "adquirente",
-    l: "ADQUIRIENTE/S – COMPRADOR/ES – CESIONARIO/S – ADJUDICATARIO/S - DEUDORES - BENEFICIARIOS",
-  },
-  { v: "tradente_gratuito", l: "TRADENTE/S A TÍTULO GRATUITO – DONANTE/S" },
-  {
-    v: "adquirente_gratuito",
-    l: "ADQUIRIENTE/S A TÍTULO GRATUITO – DONATARIO/S",
-  },
-  { v: "otro", l: "OTRA FORMA EN LA QUE PARTICIPA EN EL TRÁMITE" },
-];
-const ROLES_EMPRESA = [
-  {
-    v: "vendedor",
-    l: "TRADENTE – VENDEDORA – CEDENTE – ADJUDICANTE - ACREEDORA - OTORGANTE",
-  },
-  {
-    v: "adquirente",
-    l: "ADQUIRIENTE – COMPRADORA – CESIONARIA – ADJUDICATARIA - DEUDORA - BENEFICIARIA",
-  },
-  { v: "tradente_gratuito", l: "TRADENTE A TÍTULO GRATUITO – DONANTE" },
-  { v: "adquirente_gratuito", l: "ADQUIRIENTE A TÍTULO GRATUITO – DONATARIA" },
-  { v: "otro", l: "OTRA FORMA EN LA QUE PARTICIPA EN EL TRÁMITE" },
-];
-
 const errorDe = (errors, campo) =>
   errors[campo] ? (
     <p className="text-red-500 text-xs mt-1">{errors[campo]}</p>
@@ -2511,14 +2482,21 @@ const SeccionRol = ({
           : "¿En qué calidad participa en el trámite?"}
       </label>
       <div className="flex flex-col gap-2" data-campo={`${p}rol_tramite`}>
-        {(esEmpresa ? ROLES_EMPRESA : ROLES_PERSONA).map(({ v, l }) => (
+        {OPCIONES_ROL_TRAMITE.map(({ valor, titulo, descripcion }) => (
           <button
-            key={v}
+            key={valor}
             type="button"
-            onClick={() => onChange(`${p}rol_tramite`, v)}
-            className={`px-3 py-2 rounded-lg text-xs font-medium text-left ${rol === v ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
+            onClick={() => onChange(`${p}rol_tramite`, valor)}
+            className={`px-3 py-2 rounded-lg text-left ${rol === valor ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
           >
-            {l}
+            <span className="block text-sm font-semibold">{titulo}</span>
+            {descripcion && (
+              <span
+                className={`block text-xs mt-0.5 ${rol === valor ? "text-blue-100" : "text-gray-500"}`}
+              >
+                {descripcion}
+              </span>
+            )}
           </button>
         ))}
       </div>
