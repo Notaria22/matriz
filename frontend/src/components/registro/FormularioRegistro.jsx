@@ -2,6 +2,14 @@ import { useState, useEffect, useRef } from "react";
 import { ACTIVIDADES_ECONOMICAS } from "../../utils/actividadesEconomicas";
 import PAISES from "../../utils/paises";
 import {
+  MAX_NIVELES_SOCIOS,
+  TIPOS_DOCUMENTO_SOCIO,
+  esEmpresaSocia,
+  limpiarSocios,
+  socioVacio,
+  validarListaSocios,
+} from "../../utils/socios";
+import {
   FORMAS_PAGO,
   NACIONALIDADES_FRECUENTES,
   PARENTESCOS,
@@ -104,13 +112,6 @@ const personaDonacionInicial = () => ({
   nombres: "",
   documento: "",
   parentesco: "",
-});
-
-const socioInicial = () => ({
-  nombres: "",
-  tipo_documento: "cedula",
-  numero_documento: "",
-  porcentaje: "",
 });
 
 // Arma el texto legible del origen de fondos que se guarda en la base y se
@@ -265,7 +266,7 @@ const empresaInicial = () => ({
   controlada_supercias: "",
   socios_modalidad: "",
   autoriza_consulta_supercias: false,
-  socios: [socioInicial()],
+  socios: [socioVacio()],
   referencia_supercias: "",
   anexo_socios_base64: "",
   anexo_socios_nombre: "",
@@ -1837,23 +1838,167 @@ const SeccionPatrimonio = ({
 // ============================================
 const MAX_ANEXO_MB = 5;
 
+// Socios de una empresa; si un socio es otra empresa, se abren sus socios
+const ListaSocios = ({
+  socios,
+  onCambiar,
+  errors,
+  ruta,
+  nivel,
+  docObligatorio,
+  de = "",
+}) => {
+  const lista = socios?.length ? socios : [socioVacio()];
+  const set = (i, campo, valor) =>
+    onCambiar(
+      lista.map((s, idx) => (idx === i ? { ...s, [campo]: valor } : s)),
+    );
+  const tipos = TIPOS_DOCUMENTO_SOCIO.filter(
+    (t) => nivel < MAX_NIVELES_SOCIOS || !esEmpresaSocia(t.valor),
+  );
+  return (
+    <div className="space-y-3" data-campo={ruta}>
+      {de && (
+        <p className="text-sm font-medium text-gray-700">
+          Socios o accionistas de {de}
+        </p>
+      )}
+      {lista.map((socio, i) => {
+        const k = (c) => `${ruta}_${i}_${c}`;
+        const empresa = esEmpresaSocia(socio.tipo_documento);
+        return (
+          <div
+            key={i}
+            className="p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-3"
+          >
+            <div className="grid grid-cols-12 gap-2">
+              <div className="col-span-12 md:col-span-3">
+                <label className="block text-xs text-gray-600 mb-1">
+                  {empresa ? "Razón social" : "Nombres y apellidos"}
+                </label>
+                <input
+                  type="text"
+                  value={socio.nombres}
+                  onChange={(e) =>
+                    set(i, "nombres", e.target.value.toUpperCase())
+                  }
+                  className={inputClass(errors, k("nombres"))}
+                  data-campo={k("nombres")}
+                  data-requerido={requerido(k("nombres"))}
+                  maxLength={largoMax(k("nombres"))}
+                  placeholder={empresa ? "RAZÓN SOCIAL" : "NOMBRES Y APELLIDOS"}
+                />
+                {errorDe(errors, k("nombres"))}
+              </div>
+              <div className="col-span-5 md:col-span-3">
+                <label className="block text-xs text-gray-600 mb-1">
+                  Documento
+                </label>
+                <select
+                  value={socio.tipo_documento}
+                  onChange={(e) => set(i, "tipo_documento", e.target.value)}
+                  className={inputClass(errors, k("tipo_documento"))}
+                  data-campo={k("tipo_documento")}
+                  data-requerido={requerido(k("tipo_documento"))}
+                >
+                  {tipos.map((t) => (
+                    <option key={t.valor} value={t.valor}>
+                      {t.etiqueta}
+                    </option>
+                  ))}
+                </select>
+                {errorDe(errors, k("tipo_documento"))}
+              </div>
+              <div className="col-span-7 md:col-span-3">
+                <label
+                  className={`${docObligatorio || empresa ? "requerido " : ""}block text-xs text-gray-600 mb-1`}
+                >
+                  Número
+                  {docObligatorio || empresa ? "" : " (opcional)"}
+                </label>
+                <input
+                  type="text"
+                  value={socio.numero_documento}
+                  onChange={(e) =>
+                    set(i, "numero_documento", e.target.value.toUpperCase())
+                  }
+                  className={inputClass(errors, k("numero_documento"))}
+                  data-campo={k("numero_documento")}
+                  data-requerido={requerido(k("numero_documento"))}
+                  maxLength={
+                    socio.tipo_documento === "cedula"
+                      ? 10
+                      : socio.tipo_documento === "ruc"
+                        ? 13
+                        : 30
+                  }
+                />
+                {errorDe(errors, k("numero_documento"))}
+              </div>
+              <div className="col-span-8 md:col-span-2">
+                <label className="requerido block text-xs text-gray-600 mb-1">
+                  %
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={socio.porcentaje}
+                  placeholder="0.00"
+                  onChange={(e) => set(i, "porcentaje", e.target.value)}
+                  className={inputClass(errors, k("porcentaje"))}
+                  data-campo={k("porcentaje")}
+                  data-requerido={requerido(k("porcentaje"))}
+                  maxLength={largoMax(k("porcentaje"))}
+                />
+                {errorDe(errors, k("porcentaje"))}
+              </div>
+              <div className="col-span-4 md:col-span-1 flex items-end">
+                {lista.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCambiar(lista.filter((_, idx) => idx !== i))
+                    }
+                    className="text-red-600 hover:text-red-800 text-xs font-medium pb-2"
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
+            </div>
+            {empresa && nivel < MAX_NIVELES_SOCIOS && (
+              <div className="ml-2 pl-4 border-l-2 border-blue-200">
+                <ListaSocios
+                  socios={socio.socios}
+                  onCambiar={(v) => set(i, "socios", v)}
+                  errors={errors}
+                  ruta={k("socios")}
+                  nivel={nivel + 1}
+                  docObligatorio
+                  de={socio.nombres.trim() || "esta empresa"}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        onClick={() => onCambiar([...lista, socioVacio()])}
+        className="text-sm px-3 py-2 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100"
+      >
+        + Agregar socio o accionista{de ? ` de ${de}` : ""}
+      </button>
+      {errorDe(errors, ruta)}
+    </div>
+  );
+};
+
 const SeccionSocios = ({ datos, onChange, errors }) => {
   const [errorArchivo, setErrorArchivo] = useState("");
   const controlada = datos.controlada_supercias;
-  const socios = datos.socios?.length ? datos.socios : [socioInicial()];
-
-  const setSocio = (i, campo, valor) => {
-    const nuevos = socios.map((s, idx) =>
-      idx === i ? { ...s, [campo]: valor } : s,
-    );
-    onChange("socios", nuevos);
-  };
-  const agregar = () => onChange("socios", [...socios, socioInicial()]);
-  const quitar = (i) =>
-    onChange(
-      "socios",
-      socios.filter((_, idx) => idx !== i),
-    );
 
   const handleArchivo = (e) => {
     const file = e.target.files?.[0];
@@ -1965,123 +2110,14 @@ const SeccionSocios = ({ datos, onChange, errors }) => {
       )}
 
       {controlada && modalidad === "lista" && (
-        <div className="space-y-3">
-          {socios.map((socio, i) => (
-            <div
-              key={i}
-              className="grid grid-cols-12 gap-2 p-3 bg-gray-50 rounded-lg border border-gray-200"
-            >
-              <div className="col-span-12 md:col-span-4">
-                <label className="block text-xs text-gray-600 mb-1">
-                  Nombres y apellidos
-                </label>
-                <input
-                  type="text"
-                  value={socio.nombres}
-                  onChange={(e) =>
-                    setSocio(i, "nombres", e.target.value.toUpperCase())
-                  }
-                  className={inputClass(errors, `socios_${i}_nombres`)}
-                  data-campo={`socios_${i}_nombres`}
-                  data-requerido={requerido(`socios_${i}_nombres`)}
-                  maxLength={largoMax(`socios_${i}_nombres`)}
-                  placeholder="NOMBRES Y APELLIDOS"
-                />
-                {errors[`socios_${i}_nombres`] && (
-                  <p className="text-red-500 text-xs mt-1">
-                    {errors[`socios_${i}_nombres`]}
-                  </p>
-                )}
-              </div>
-              <div className="col-span-4 md:col-span-2">
-                <label className="block text-xs text-gray-600 mb-1">
-                  Documento
-                </label>
-                <select
-                  value={socio.tipo_documento}
-                  onChange={(e) =>
-                    setSocio(i, "tipo_documento", e.target.value)
-                  }
-                  className={inputClass(errors, `socios_${i}_tipo_documento`)}
-                  data-campo={`socios_${i}_tipo_documento`}
-                  data-requerido={requerido(`socios_${i}_tipo_documento`)}
-                >
-                  <option value="cedula">Cédula</option>
-                  <option value="pasaporte">Pasaporte</option>
-                </select>
-                {errors[`socios_${i}_tipo_documento`] && (
-                  <p className="text-red-500 text-xs mt-1">
-                    {errors[`socios_${i}_tipo_documento`]}
-                  </p>
-                )}
-              </div>
-              <div className="col-span-8 md:col-span-3">
-                <label className="block text-xs text-gray-600 mb-1">
-                  Número{docObligatorio ? "" : " (opcional)"}
-                </label>
-                <input
-                  type="text"
-                  value={socio.numero_documento}
-                  onChange={(e) =>
-                    setSocio(
-                      i,
-                      "numero_documento",
-                      e.target.value.toUpperCase(),
-                    )
-                  }
-                  className={inputClass(errors, `socios_${i}_numero_documento`)}
-                  data-campo={`socios_${i}_numero_documento`}
-                  data-requerido={requerido(`socios_${i}_numero_documento`)}
-                  maxLength={socio.tipo_documento === "cedula" ? 10 : 20}
-                />
-                {errors[`socios_${i}_numero_documento`] && (
-                  <p className="text-red-500 text-xs mt-1">
-                    {errors[`socios_${i}_numero_documento`]}
-                  </p>
-                )}
-              </div>
-              <div className="col-span-8 md:col-span-2">
-                <label className="block text-xs text-gray-600 mb-1">%</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.01"
-                  value={socio.porcentaje}
-                  placeholder="0.00"
-                  onChange={(e) => setSocio(i, "porcentaje", e.target.value)}
-                  className={inputClass(errors, `socios_${i}_porcentaje`)}
-                  data-campo={`socios_${i}_porcentaje`}
-                  data-requerido={requerido(`socios_${i}_porcentaje`)}
-                  maxLength={largoMax(`socios_${i}_porcentaje`)}
-                />
-                {errors[`socios_${i}_porcentaje`] && (
-                  <p className="text-red-500 text-xs mt-1">
-                    {errors[`socios_${i}_porcentaje`]}
-                  </p>
-                )}
-              </div>
-              <div className="col-span-4 md:col-span-1 flex items-end">
-                {socios.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => quitar(i)}
-                    className="text-red-600 hover:text-red-800 text-xs font-medium pb-2"
-                  >
-                    Quitar
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-          <button
-            type="button"
-            onClick={agregar}
-            className="text-sm px-3 py-2 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100"
-          >
-            + Agregar socio o accionista
-          </button>
-        </div>
+        <ListaSocios
+          socios={datos.socios}
+          onCambiar={(v) => onChange("socios", v)}
+          errors={errors}
+          ruta="socios"
+          nivel={1}
+          docObligatorio={docObligatorio}
+        />
       )}
 
       {controlada === "si" && modalidad === "anexo" && (
@@ -2142,8 +2178,6 @@ const SeccionSocios = ({ datos, onChange, errors }) => {
           {errors.autoriza_consulta_supercias}
         </p>
       )}
-
-      {errors.socios && <p className="text-red-500 text-xs">{errors.socios}</p>}
     </div>
   );
 };
@@ -4090,20 +4124,7 @@ const validarSocios = (datos) => {
     return e;
   }
 
-  const socios = (datos.socios || []).filter(
-    (s) => s.nombres.trim() || s.numero_documento.trim(),
-  );
-  (datos.socios || []).forEach((s, i) => {
-    const tieneAlgo = s.nombres.trim() || s.numero_documento.trim();
-    if (!tieneAlgo) return;
-    if (!s.nombres.trim()) e[`socios_${i}_nombres`] = "Requerido";
-    const num = s.numero_documento.trim();
-    if (!controlada && !num) e[`socios_${i}_numero_documento`] = "Requerido";
-    if (num && s.tipo_documento === "cedula" && !/^\d{10}$/.test(num))
-      e[`socios_${i}_numero_documento`] = "La cédula debe tener 10 dígitos.";
-  });
-  if (socios.length === 0) e.socios = "Ingrese al menos un socio o accionista.";
-  return e;
+  return { ...e, ...validarListaSocios(datos.socios, "socios", !controlada) };
 };
 
 // NIT, EIN, CIF...: letras, números, puntos y guiones
@@ -4629,16 +4650,7 @@ const FormularioRegistro = ({
         const esControlada = empresa.controlada_supercias === "si";
         const modalidad = esControlada ? empresa.socios_modalidad : "lista";
         const sociosValidos =
-          modalidad === "lista"
-            ? (empresa.socios || [])
-                .filter((x) => x.nombres.trim() || x.numero_documento.trim())
-                .map((x) => ({
-                  nombres: x.nombres.trim(),
-                  tipo_documento: x.tipo_documento,
-                  numero_documento: x.numero_documento.trim() || null,
-                  porcentaje: x.porcentaje === "" ? null : x.porcentaje,
-                }))
-            : [];
+          modalidad === "lista" ? limpiarSocios(empresa.socios) : [];
 
         let empresaPrep = {
           ...vaciosANull(empresa),

@@ -4,6 +4,7 @@ import unicodedata
 import uuid
 import logging
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 
@@ -658,11 +659,50 @@ def _enlazar_conyuges(db: Session, ctx: _Contexto, a, a_nueva: bool, b, b_nueva:
         svc.vincular_conyuges(db, a, b)
 
 
+MAX_NIVELES_SOCIOS = 10
+
+
 def _socios_validos(socios) -> list:
     return [
         s for s in (socios or [])
-        if (s.get("nombres") or "").strip() or (s.get("numero_documento") or "").strip()
+        if isinstance(s, dict)
+        and ((s.get("nombres") or "").strip() or (s.get("numero_documento") or "").strip())
     ]
+
+
+def _error_socios(socios, doc_obligatorio: bool, nivel: int = 1) -> Optional[str]:
+    """
+    Cada empresa socia (RUC o extranjera) declara sus propios socios, hasta
+    llegar a personas naturales; los porcentajes de cada empresa suman 100 %.
+    """
+    socios = _socios_validos(socios)
+    if not socios:
+        return "Ingrese al menos un socio o accionista." if nivel == 1 else (
+            "Ingrese los socios o accionistas de cada empresa socia."
+        )
+    suma = Decimal(0)
+    for s in socios:
+        empresa = s.get("tipo_documento") in svc.EMPRESAS_SOCIAS
+        if not (s.get("nombres") or "").strip():
+            return "Escriba el nombre o la razón social de cada socio o accionista."
+        if (empresa or doc_obligatorio) and not (s.get("numero_documento") or "").strip():
+            return "Indique el documento de cada socio o accionista."
+        try:
+            porcentaje = Decimal(str(s.get("porcentaje")))
+        except Exception:
+            porcentaje = Decimal(0)
+        if not porcentaje.is_finite() or not (0 < porcentaje <= 100):
+            return "Indique el porcentaje de cada socio o accionista."
+        suma += porcentaje
+        if empresa:
+            if nivel >= MAX_NIVELES_SOCIOS:
+                return f"Se pueden registrar hasta {MAX_NIVELES_SOCIOS} niveles de empresas socias."
+            error = _error_socios(s.get("socios"), True, nivel + 1)
+            if error:
+                return error
+    if abs(suma - 100) > Decimal("0.01"):
+        return "Los porcentajes de los socios de cada empresa deben sumar 100 %."
+    return None
 
 
 def _validar_socios(datos: dict, anexo_base64) -> tuple[str, list]:
@@ -682,10 +722,9 @@ def _validar_socios(datos: dict, anexo_base64) -> tuple[str, list]:
         raise HTTPException(status_code=400, detail="Elija cómo va a informar los socios o accionistas.")
 
     if modalidad == "lista":
-        if not socios:
-            raise HTTPException(status_code=400, detail="Ingrese al menos un socio o accionista.")
-        if not controlada and any(not (s.get("numero_documento") or "").strip() for s in socios):
-            raise HTTPException(status_code=400, detail="Indique la cédula o pasaporte de cada socio o accionista.")
+        error = _error_socios(socios, not controlada)
+        if error:
+            raise HTTPException(status_code=400, detail=error)
     elif modalidad == "anexo" and not anexo_base64:
         raise HTTPException(status_code=400, detail="Adjunte la nómina de socios o accionistas en PDF.")
     elif modalidad == "autorizacion" and not datos.get("autoriza_consulta_supercias"):

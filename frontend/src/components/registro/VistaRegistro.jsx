@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { etiquetaActividad } from "../../utils/actividadesEconomicas";
+import { aplanarSocios, etiquetaDocumentoSocio } from "../../utils/socios";
 import {
   FORMAS_PAGO,
   PARENTESCOS,
@@ -515,11 +516,17 @@ const Empresa = ({ e }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {e.socios.map((s, i) => (
+                  {aplanarSocios(e.socios).map((s, i) => (
                     <tr key={i}>
-                      <td className="p-1 border">{s.nombres}</td>
+                      <td
+                        className="p-1 border"
+                        style={{ paddingLeft: `${0.25 + s.nivel * 1.25}rem` }}
+                      >
+                        {s.nivel > 0 && "↳ "}
+                        {s.nombres}
+                      </td>
                       <td className="p-1 border">
-                        {opcion("document_type", s.tipo_documento)}
+                        {etiquetaDocumentoSocio(s.tipo_documento)}
                       </td>
                       <td className="p-1 border">{s.numero_documento}</td>
                       <td className="p-1 border">{s.porcentaje ?? ""}</td>

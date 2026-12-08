@@ -5,6 +5,7 @@ import { apiFetch } from "../../config/api";
 import { useToast } from "../../hooks/useToast";
 import { ResumenPatrimonio } from "./ResumenPatrimonio";
 import { etiquetaActividad } from "../../utils/actividadesEconomicas";
+import { aplanarSocios } from "../../utils/socios";
 
 const ETIQUETAS = {
   document_type: "Tipo de documento",
@@ -229,10 +230,10 @@ const DetalleDeclaracion = ({ id }) => {
       {data.socios?.length > 0 &&
         fila(
           "Socios",
-          data.socios
+          aplanarSocios(data.socios)
             .map(
               (s) =>
-                `${s.nombres}${s.porcentaje != null ? ` (${s.porcentaje}%)` : ""}`,
+                `${"↳ ".repeat(s.nivel)}${s.nombres}${s.porcentaje != null ? ` (${s.porcentaje}%)` : ""}`,
             )
             .join(", "),
         )}

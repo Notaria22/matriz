@@ -16,6 +16,7 @@ import {
 import API_CONFIG, { apiFetch } from "../../config/api";
 import { ResumenPatrimonio } from "./ResumenPatrimonio";
 import { etiquetaActividad } from "../../utils/actividadesEconomicas";
+import { aplanarSocios, etiquetaDocumentoSocio } from "../../utils/socios";
 
 const ROL_TRAMITE = {
   vendedor: "Vendedor / Transferente",
@@ -128,9 +129,7 @@ const EmpresaCard = ({ data }) => {
     }
   };
 
-  const socios = (data.socios || []).filter(
-    (s) => s && (s.nombres || s.numero_documento),
-  );
+  const socios = aplanarSocios(data.socios);
   const tieneInfoEmpresa =
     data.actividadEmpresa ||
     data.ingresoMensual !== "" ||
@@ -294,10 +293,18 @@ const EmpresaCard = ({ data }) => {
                 <tbody>
                   {socios.map((s, i) => (
                     <tr key={i} className="border-b last:border-0">
-                      <td className="py-1 pr-3 text-gray-900">{s.nombres}</td>
+                      <td
+                        className="py-1 pr-3 text-gray-900"
+                        style={{ paddingLeft: `${s.nivel * 1.25}rem` }}
+                      >
+                        {s.nivel > 0 && (
+                          <span className="text-gray-400">↳ </span>
+                        )}
+                        {s.nombres}
+                      </td>
                       <td className="py-1 pr-3 text-gray-700">
                         {s.numero_documento
-                          ? `${s.tipo_documento === "pasaporte" ? "Pasaporte" : "CI"}: ${s.numero_documento}`
+                          ? `${etiquetaDocumentoSocio(s.tipo_documento)}: ${s.numero_documento}`
                           : "—"}
                       </td>
                       <td className="py-1 text-gray-700">

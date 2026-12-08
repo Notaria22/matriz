@@ -183,9 +183,17 @@ class DeclaracionSocio(Base):
         nullable=False,
         index=True,
     )
+    # Si el socio es de una empresa que a su vez es socia: esa empresa
+    padre_id = Column(
+        Integer,
+        ForeignKey("declaracion_socios.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     nombres = Column(String(200), nullable=False)
-    tipo_documento = Column(String(20), nullable=True)  # cedula / pasaporte / ruc
-    numero_documento = Column(String(20), nullable=True)
+    tipo_documento = Column(String(20), nullable=True)  # cedula / pasaporte / ruc / extranjera
+    numero_documento = Column(String(30), nullable=True)
     porcentaje = Column(Numeric(5, 2), nullable=True)
 
     declaracion = relationship("DeclaracionUAFE", back_populates="socios")
+    padre = relationship("DeclaracionSocio", remote_side=[id])

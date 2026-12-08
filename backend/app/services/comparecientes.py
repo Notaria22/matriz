@@ -446,15 +446,7 @@ def serializar_company(company: Company) -> dict:
     for c, v in _uafe_de(decl, UAFE_EMPRESA).items():
         data[c] = float(v) if isinstance(v, Decimal) else (v.value if isinstance(v, enum.Enum) else v)
 
-    data["socios"] = [
-        {
-            "nombres": s.nombres,
-            "tipo_documento": s.tipo_documento,
-            "numero_documento": s.numero_documento,
-            "porcentaje": float(s.porcentaje) if s.porcentaje is not None else None,
-        }
-        for s in (decl.socios if decl else [])
-    ]
+    data["socios"] = arbol_socios(decl.socios if decl else [])
     con_anexo = declaracion_con_anexo(company)
     data["anexo_socios_nombre"] = con_anexo.anexo_socios_nombre if con_anexo else None
 
@@ -469,19 +461,48 @@ def serializar_company(company: Company) -> dict:
     return data
 
 
-def guardar_socios(decl: DeclaracionUAFE, socios: Optional[list]) -> None:
+EMPRESAS_SOCIAS = ("ruc", "extranjera")
+
+
+def guardar_socios(decl: DeclaracionUAFE, socios: Optional[list], padre=None) -> None:
+    """Guarda los socios y, de cada empresa socia, sus propios socios."""
     for s in socios or []:
         nombres = (s.get("nombres") or "").strip()
         numero = (s.get("numero_documento") or "").strip()
         if not nombres and not numero:
             continue
         porcentaje = s.get("porcentaje")
-        decl.socios.append(DeclaracionSocio(
+        socio = DeclaracionSocio(
+            padre=padre,
             nombres=nombres or numero,
             tipo_documento=s.get("tipo_documento") or None,
             numero_documento=numero or None,
             porcentaje=Decimal(str(porcentaje)) if porcentaje not in (None, "") else None,
-        ))
+        )
+        decl.socios.append(socio)
+        if socio.tipo_documento in EMPRESAS_SOCIAS:
+            guardar_socios(decl, s.get("socios"), socio)
+
+
+def arbol_socios(socios: list) -> list[dict]:
+    """[{nombres, tipo_documento, numero_documento, porcentaje, socios: [...]}]"""
+    hijos: dict = {}
+    for s in socios:
+        hijos.setdefault(s.padre_id, []).append(s)
+
+    def rama(padre_id):
+        return [
+            {
+                "nombres": s.nombres,
+                "tipo_documento": s.tipo_documento,
+                "numero_documento": s.numero_documento,
+                "porcentaje": float(s.porcentaje) if s.porcentaje is not None else None,
+                "socios": rama(s.id),
+            }
+            for s in hijos.get(padre_id, [])
+        ]
+
+    return rama(None)
 
 
 def serializar_declaracion(decl: DeclaracionUAFE) -> dict:
@@ -501,15 +522,7 @@ def serializar_declaracion(decl: DeclaracionUAFE) -> dict:
     data["situacion_patrimonial"] = data.pop("patrimonio")
     if decl.tipo_sujeto == TipoSujeto.empresa:
         data["actividad_economica"] = data.pop("actividad_empresa")
-        data["socios"] = [
-            {
-                "nombres": s.nombres,
-                "tipo_documento": s.tipo_documento,
-                "numero_documento": s.numero_documento,
-                "porcentaje": float(s.porcentaje) if s.porcentaje is not None else None,
-            }
-            for s in decl.socios
-        ]
+        data["socios"] = arbol_socios(decl.socios)
         data["tiene_anexo"] = bool(decl.anexo_socios_path)
     return data
 

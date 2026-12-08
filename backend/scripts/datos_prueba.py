@@ -235,6 +235,12 @@ def envio_persona():
     return payload
 
 
+def socio_persona(porcentaje, tipo="cedula"):
+    numero = cedula("17") if tipo == "cedula" else f"P{random.randint(10**6, 10**7 - 1)}"
+    return {"nombres": f"{random.choice(NOMBRES_M + NOMBRES_F)} {random.choice(APELLIDOS)}",
+            "tipo_documento": tipo, "numero_documento": numero, "porcentaje": porcentaje}
+
+
 def envio_empresa():
     _, dir_emp = direccion()
     cod, dir_rep = direccion("rep_")
@@ -267,11 +273,17 @@ def envio_empresa():
     empresa.update(rol_tramite=rol, **tramite("", rol))
     if random.random() < 0.5:
         empresa["socios_modalidad"] = "lista"
-        empresa["socios"] = [
-            {"nombres": f"{random.choice(NOMBRES_M + NOMBRES_F)} {random.choice(APELLIDOS)}",
-             "tipo_documento": "cedula", "numero_documento": cedula("17"), "porcentaje": p}
-            for p in (60, 40)
-        ]
+        empresa["socios"] = [socio_persona(p) for p in (60, 40)]
+        if random.random() < 0.5:
+            # Una empresa socia, que a su vez tiene otra empresa socia
+            holding = {"nombres": "HOLDING " + random.choice(EMPRESAS) + " CORP.",
+                       "tipo_documento": "extranjera", "numero_documento": f"EIN-{random.randint(10**7, 10**8 - 1)}",
+                       "porcentaje": 50, "socios": [socio_persona(100, "pasaporte")]}
+            empresa["socios"][1] = {
+                "nombres": "INVERSIONES " + random.choice(EMPRESAS) + " S.A.",
+                "tipo_documento": "ruc", "numero_documento": ruc_sociedad("17"), "porcentaje": 40,
+                "socios": [socio_persona(50), holding],
+            }
     else:
         empresa["socios_modalidad"] = "autorizacion"
         empresa["autoriza_consulta_supercias"] = True
