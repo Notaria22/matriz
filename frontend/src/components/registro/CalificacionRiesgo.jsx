@@ -41,6 +41,7 @@ export const PanelCalificacion = ({
   onGuardado,
   onGenerarLink, // () => void: link nuevo para que complete la situación patrimonial
   onEditar, // () => void: completarla desde Editar compareciente
+  onCargado, // (datos) => void: al cargar y al guardar
 }) => {
   const toast = useToast();
   const [datos, setDatos] = useState(null);
@@ -65,9 +66,12 @@ export const PanelCalificacion = ({
       setDatos(data);
       setNivel(data.nivel || "");
       setObservacion(data.observacion || "");
+      onCargado?.(data);
     } catch {
       setError("Error de conexión.");
     }
+    // onCargado es un callback del padre; no debe volver a disparar la carga
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tipo, documento]);
 
   useEffect(() => {
@@ -100,6 +104,7 @@ export const PanelCalificacion = ({
       setDatos(data);
       toast.success("Calificación guardada");
       onGuardado?.(data);
+      onCargado?.(data);
     } catch {
       toast.error("Error de conexión.");
     } finally {
@@ -176,7 +181,7 @@ export const PanelCalificacion = ({
             Nivel de riesgo
           </label>
           <div
-            className={`grid grid-cols-3 gap-2 p-1 rounded-lg ${errorNivel ? "ring-2 ring-red-400" : ""}`}
+            className={`grid grid-cols-2 sm:grid-cols-3 gap-2 p-1 rounded-lg ${errorNivel ? "ring-2 ring-red-400" : ""}`}
           >
             {NIVELES_RIESGO.map((n) => (
               <button

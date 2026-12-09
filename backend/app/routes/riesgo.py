@@ -88,7 +88,13 @@ def _calificacion_json(db: Session, sujeto) -> dict:
     usuario = db.get(SystemUser, sujeto.riesgo_calificado_por) if sujeto.riesgo_calificado_por else None
     decl = svc.ultima_declaracion(sujeto) if isinstance(sujeto, Company) else svc.declaracion_vigente_persona(sujeto)
     alto = riesgo.es_riesgo_alto(sujeto.riesgo_nivel)
+    empresa = isinstance(sujeto, Company)
     return {
+        "nombre": _nombre(sujeto),
+        "tipo_documento": "ruc" if empresa else (
+            sujeto.document_type.value if sujeto.document_type else None
+        ),
+        "documento": sujeto.ruc if empresa else sujeto.document_number,
         "nivel": sujeto.riesgo_nivel.value if sujeto.riesgo_nivel else None,
         "observacion": sujeto.riesgo_observacion,
         "calificado_por": usuario.nombre if usuario else None,

@@ -638,7 +638,7 @@ const DireccionExtranjero = ({
       <p className="text-red-500 text-xs mt-1">{errors[campo(c)]}</p>
     );
   return (
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           País
@@ -684,7 +684,7 @@ const DireccionExtranjero = ({
         />
         {error("ciudad_residencia")}
       </div>
-      <div className="col-span-2">
+      <div className="sm:col-span-2">
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Dirección
         </label>
@@ -768,7 +768,7 @@ const SeccionDireccion = ({
           prefijo={prefijo}
         />
       ) : (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Provincia
@@ -923,7 +923,7 @@ const SeccionDireccion = ({
               </p>
             )}
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Referencia (opcional)
             </label>
@@ -1010,9 +1010,9 @@ const FormularioPEP = ({
   mostrarGrado = false,
   mostrarNombre = true,
 }) => (
-  <div className="grid grid-cols-2 gap-4">
+  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
     {mostrarNombre && (
-      <div className="col-span-2">
+      <div className="sm:col-span-2">
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Nombre del PEP
         </label>
@@ -1035,7 +1035,7 @@ const FormularioPEP = ({
         )}
       </div>
     )}
-    <div className="col-span-2">
+    <div className="sm:col-span-2">
       <label className="block text-sm font-medium text-gray-700 mb-1">
         ¿En qué institución?
       </label>
@@ -1089,7 +1089,7 @@ const FormularioPEP = ({
       </label>
     </div>
     {datos[`${prefijo}pep_ya_no_ejerce`] && (
-      <div className="col-span-2">
+      <div className="sm:col-span-2">
         <label className="block text-sm font-medium text-gray-700 mb-1">
           ¿Cuándo terminó sus funciones?
         </label>
@@ -1109,7 +1109,7 @@ const FormularioPEP = ({
         )}
       </div>
     )}
-    <div className="col-span-2">
+    <div className="sm:col-span-2">
       <label className="block text-sm font-medium text-gray-700 mb-1">
         ¿Qué cargo desempeña o desempeñó?
       </label>
@@ -1131,7 +1131,7 @@ const FormularioPEP = ({
     </div>
     {mostrarGrado && (
       <>
-        <div className="col-span-2">
+        <div className="sm:col-span-2">
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Relación con el PEP
           </label>
@@ -1157,7 +1157,7 @@ const FormularioPEP = ({
             </p>
           )}
         </div>
-        <div className="col-span-2">
+        <div className="sm:col-span-2">
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Grado de Consanguinidad, Afinidad o Relación de Colaboración que
             tiene con el PEP
@@ -2246,8 +2246,8 @@ const DatosTercero = ({ datos, onChange, errors, prefijo = "" }) => {
   const cambiar = (campo, valor) =>
     onChange(`${p}tercero_pago`, { ...t, [campo]: valor });
   return (
-    <div className="ml-6 mt-1 p-3 border border-gray-200 rounded-lg bg-white grid grid-cols-2 gap-3">
-      <div className="col-span-2">
+    <div className="ml-6 mt-1 p-3 border border-gray-200 rounded-lg bg-white grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="sm:col-span-2">
         <label className="requerido block text-xs font-medium text-gray-700 mb-1">
           Nombres y apellidos o razón social de quien paga
         </label>
@@ -2428,8 +2428,8 @@ const SeccionDonacion = ({ datos, onChange, errors, prefijo = "" }) => {
               Quitar
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
               <label className="requerido block text-xs font-medium text-gray-700 mb-1">
                 Nombres y apellidos
               </label>
@@ -2646,7 +2646,7 @@ const SeccionUAFE = ({
       <h3 className="font-medium text-gray-700 pt-2 border-t">
         {tituloFinanciero}
       </h3>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Actividad Económica
@@ -2700,7 +2700,7 @@ const SeccionUAFE = ({
           )}
         </div>
         {actEco === "otro" && (
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Especifique su actividad económica
             </label>
@@ -2727,7 +2727,7 @@ const SeccionUAFE = ({
           </div>
         )}
         {(actEco === "empleado" || actEco === "independiente") && (
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Empresa o Institución de Trabajo
             </label>
@@ -2946,7 +2946,7 @@ const FormularioPersona = ({
       {encabezado}
     </h2>
 
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Tipo de Documento
@@ -2996,7 +2996,7 @@ const FormularioPersona = ({
       </div>
     </div>
 
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Nombres
@@ -3035,7 +3035,7 @@ const FormularioPersona = ({
       </div>
     </div>
 
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Género
@@ -3081,7 +3081,7 @@ const FormularioPersona = ({
       )}
     </div>
 
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Nacionalidad
@@ -3116,7 +3116,7 @@ const FormularioPersona = ({
     </div>
 
     <h3 className="font-medium text-gray-700 pt-2 border-t">Contacto</h3>
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Correo Electrónico
@@ -3191,7 +3191,7 @@ const FormularioPersona = ({
     )}
 
     <h3 className="font-medium text-gray-700 pt-2 border-t">Ocupación</h3>
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Ocupación
@@ -3286,7 +3286,7 @@ const FormularioEmpresa = ({
         ))}
       </div>
     </div>
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           {datos.es_extranjera
@@ -3349,7 +3349,7 @@ const FormularioEmpresa = ({
     <h3 className="font-medium text-gray-700 pt-2 border-t">
       Contacto de la Empresa
     </h3>
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Correo Electrónico
@@ -3411,8 +3411,8 @@ const FormularioEmpresa = ({
     <h3 className="font-medium text-gray-700 pt-2 border-t">
       Información Financiera de la Empresa
     </h3>
-    <div className="grid grid-cols-2 gap-4">
-      <div className="col-span-2">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="sm:col-span-2">
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Actividad Económica Principal
         </label>
@@ -3489,7 +3489,7 @@ const FormularioEmpresa = ({
       <h2 className="font-semibold text-blue-900 text-lg mb-4">
         Representante Legal
       </h2>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Tipo de Documento
@@ -4894,7 +4894,7 @@ const FormularioRegistro = ({
               <label className="block text-sm font-medium text-gray-700 mb-3">
                 ¿Cómo va a participar en el trámite?
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => {

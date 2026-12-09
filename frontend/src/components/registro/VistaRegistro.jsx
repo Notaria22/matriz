@@ -9,14 +9,12 @@ import {
 } from "../../utils/reglasRiesgo";
 import {
   CALIDADES_PARTICIPACION,
-  CONDICIONES_JURIDICAS,
   MODALIDADES_SOCIOS,
   RAZONES_EXCLUSION_CONYUGUE,
   ROLES_TRAMITE,
   TEXTO_ACEPTA_CONDICIONES,
   TEXTO_ACEPTA_PRIVACIDAD,
   TEXTO_ENCABEZADO,
-  TEXTO_PRIVACIDAD,
   TIPOS_INMUEBLE_PATRIMONIO,
 } from "./textosRegistro";
 
@@ -122,7 +120,7 @@ const Direccion = ({ d, p = "", titulo = "Dirección" }) =>
   );
 
 const Lista = ({ titulo, filas, noPosee, render }) => (
-  <div className="col-span-2">
+  <div className="col-span-2 registro-lista">
     <dt className="text-xs text-gray-500">{titulo}</dt>
     <dd className="text-sm text-gray-900">
       {noPosee ? (
@@ -706,7 +704,7 @@ const VistaRegistro = ({
   return (
     <div className="vista-registro space-y-4">
       {imprimible && (
-        <header className="text-center">
+        <header className="registro-encabezado text-center">
           <img
             src="/logo.svg"
             alt="Notaría Vigésimo Segunda"
@@ -724,7 +722,7 @@ const VistaRegistro = ({
         </header>
       )}
 
-      <p className="text-xs text-gray-500">
+      <p className="registro-origen text-xs text-gray-500">
         {registro?.origen === "sistema_interno"
           ? `Registrado por la notaría${registro.registrado_por ? ` (${registro.registrado_por})` : ""}`
           : "Llenado por el cliente con el enlace de registro"}
@@ -827,18 +825,6 @@ const VistaRegistro = ({
         <h3 className="text-base font-semibold text-gray-900">
           Condiciones jurídicas, declaraciones y autorización
         </h3>
-        {imprimible && (
-          <div className="text-xs text-gray-800 space-y-2 text-justify leading-snug">
-            {CONDICIONES_JURIDICAS.map((c) => (
-              <p key={c.numero}>
-                <strong>
-                  {c.numero}.- {c.titulo}
-                </strong>{" "}
-                {c.texto}
-              </p>
-            ))}
-          </div>
-        )}
         <Casilla
           marcada={registro?.acepta_condiciones}
           texto={TEXTO_ACEPTA_CONDICIONES}
@@ -849,11 +835,6 @@ const VistaRegistro = ({
         <h3 className="text-base font-semibold text-gray-900">
           Protección de Datos Personales
         </h3>
-        {imprimible && (
-          <p className="text-xs text-gray-800 text-justify leading-snug">
-            {TEXTO_PRIVACIDAD}
-          </p>
-        )}
         <Casilla
           marcada={registro?.acepta_privacidad}
           texto={TEXTO_ACEPTA_PRIVACIDAD}
@@ -862,7 +843,7 @@ const VistaRegistro = ({
 
       {imprimible && (
         <section className="registro-firmas pt-16">
-          <div className="grid grid-cols-2 gap-x-12 gap-y-20">
+          <div className="registro-firmas-grid grid grid-cols-2 gap-x-12 gap-y-20">
             {firmantes(payload).map((f, i) => (
               <div key={i} className="text-center text-sm">
                 <div className="border-t border-gray-900 pt-1 font-semibold">
@@ -880,7 +861,7 @@ const VistaRegistro = ({
 };
 
 const Casilla = ({ marcada, texto }) => (
-  <div className="flex items-start gap-2 text-sm">
+  <div className="registro-casilla flex items-start gap-2 text-sm">
     <span
       className="inline-flex items-center justify-center w-4 h-4 mt-0.5 border border-gray-700 rounded-sm shrink-0 text-xs leading-none"
       aria-label={marcada ? "marcado" : "sin marcar"}

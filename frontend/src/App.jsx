@@ -7,6 +7,7 @@ import GestionUsuariosPage from "./pages/GestionUsuariosPage";
 import ComparecientesPage from "./pages/ComparecientesPage";
 import ArchivoPage from "./pages/ArchivoPage";
 import ImprimirDeclaracionPage from "./pages/ImprimirDeclaracionPage";
+import ImprimirCalificacionPage from "./pages/ImprimirCalificacionPage";
 import { useAuth } from "./context/AuthContext";
 import TestInlinePage from "./pages/TestInlinePage";
 import MatricesIndexPage from "./pages/matrices/MatricesIndexPage";
@@ -99,6 +100,14 @@ function App() {
           element={
             <ProtectedRoute>
               <ImprimirDeclaracionPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/comparecientes/calificacion/:tipo/:documento"
+          element={
+            <ProtectedRoute>
+              <ImprimirCalificacionPage />
             </ProtectedRoute>
           }
         />

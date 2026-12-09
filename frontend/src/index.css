@@ -116,7 +116,7 @@ body {
 @media print {
   @page {
     size: A4;
-    margin: 15mm;
+    margin: 10mm;
   }
   .no-print {
     display: none !important;
@@ -130,8 +130,83 @@ body {
   .vista-registro .registro-firmas {
     break-inside: avoid;
   }
+  /* Declaración impresa compacta: se archiva por años, en una hoja a dos caras */
   .vista-registro {
+    font-size: 8.5px;
+    line-height: 1.25;
+  }
+  .vista-registro > * + * {
+    margin-top: 5px;
+  }
+  .vista-registro .registro-encabezado img {
+    height: 34px;
+    margin-bottom: 2px;
+  }
+  .vista-registro .registro-encabezado h1 {
     font-size: 11px;
+  }
+  .vista-registro .registro-encabezado p,
+  .vista-registro .registro-origen {
+    font-size: 7.5px;
+    margin-top: 1px;
+  }
+  .vista-registro .registro-bloque {
+    padding: 4px 6px;
+  }
+  .vista-registro .registro-bloque h3 {
+    font-size: 9.5px;
+    padding-bottom: 2px;
+  }
+  .vista-registro .registro-bloque > * + * {
+    margin-top: 3px;
+  }
+  .vista-registro .registro-grupo h4 {
+    font-size: 8px;
+    margin: 3px 0 2px;
+    padding-top: 2px;
+  }
+  .vista-registro .registro-grupo dl {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 8px;
+    row-gap: 2px;
+  }
+  .vista-registro .registro-lista {
+    grid-column: 1 / -1;
+  }
+  .vista-registro dt {
+    font-size: 6.5px;
+    line-height: 1.2;
+  }
+  .vista-registro dd,
+  .vista-registro li,
+  .vista-registro td,
+  .vista-registro th {
+    font-size: 8px;
+    line-height: 1.25;
+  }
+  .hoja-calificacion,
+  .hoja-calificacion * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .vista-registro .registro-casilla {
+    font-size: 8px;
+    gap: 4px;
+  }
+  .vista-registro .registro-casilla > span:first-child {
+    width: 10px;
+    height: 10px;
+    font-size: 7px;
+    margin-top: 0;
+  }
+  .vista-registro .registro-firmas {
+    padding-top: 28px;
+  }
+  .vista-registro .registro-firmas-grid {
+    row-gap: 32px;
+  }
+  .vista-registro .registro-firmas-grid > div {
+    font-size: 8px;
   }
   html,
   body {

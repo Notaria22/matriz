@@ -43,6 +43,7 @@ const ComparecientesPage = () => {
   const [registroVigente, setRegistroVigente] = useState(null);
   // cargando | si | no: si no hay formulario, se avisa en vez de ocultar "Imprimir"
   const [estadoVigente, setEstadoVigente] = useState("cargando");
+  const [nivelVigente, setNivelVigente] = useState(null);
   const toast = useToast();
 
   // ─── Helpers de navegación ───────────────────────────────────────────────
@@ -75,6 +76,7 @@ const ComparecientesPage = () => {
     let cancelado = false;
     setRegistroVigente(null);
     setEstadoVigente("cargando");
+    setNivelVigente(null);
     apiFetch(
       `/api/registro/vigente/${entityType}/${encodeURIComponent(documentoActual)}`,
     )
@@ -93,6 +95,12 @@ const ComparecientesPage = () => {
   const imprimir = () =>
     window.open(
       `/comparecientes/imprimir/${entityType}/${encodeURIComponent(documentoActual)}`,
+      "_blank",
+    );
+
+  const imprimirCalificacion = () =>
+    window.open(
+      `/comparecientes/calificacion/${entityType}/${encodeURIComponent(documentoActual)}`,
       "_blank",
     );
 
@@ -353,6 +361,15 @@ const ComparecientesPage = () => {
                 Imprimir declaración
               </Button>
             )}
+            {nivelVigente && (
+              <Button
+                variant="secondary"
+                icon={<Printer className="w-5 h-5" />}
+                onClick={imprimirCalificacion}
+              >
+                Imprimir calificación
+              </Button>
+            )}
             <Button
               variant="primary"
               icon={<Edit className="w-5 h-5" />}
@@ -388,6 +405,7 @@ const ComparecientesPage = () => {
               documento={documentoActual}
               onGenerarLink={enviarLink}
               onEditar={() => setView("edit")}
+              onCargado={(d) => setNivelVigente(d?.nivel || null)}
             />
           </Card>
 
