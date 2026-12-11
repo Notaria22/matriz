@@ -86,6 +86,9 @@ class RegistrationTokenResponse(BaseModel):
     creado_por: Optional[str]  # username del empleado
     # Links usados: calificación de riesgo vigente del titular (None: sin calificar)
     riesgo_nivel: Optional[str] = None
+    # Calificado de medio alto para arriba sin situación patrimonial, y su link vigente si ya se le envió
+    falta_patrimonio: bool = False
+    link_pendiente: Optional[str] = None
 
     @field_validator("creado_en", "expira_en", "usado_en")
     @classmethod

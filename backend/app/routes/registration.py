@@ -143,6 +143,8 @@ def listar_tokens(
         .all()
     )
     niveles = _niveles_de(db, [t for t, _ in filas if t.usado])
+    faltan = set() if _es_colaborador(current_user) else _faltan_patrimonio(db, niveles)
+    links = riesgo.links_pendientes(db, faltan)
     items = [
         RegistrationTokenResponse(
             id=t.id,
@@ -158,10 +160,27 @@ def listar_tokens(
             expira_en=t.expira_en,
             creado_por=username,
             riesgo_nivel=niveles.get((t.tipo_esperado.value, t.documento_esperado)),
+            falta_patrimonio=t.usado and (t.tipo_esperado.value, t.documento_esperado) in faltan,
+            link_pendiente=links.get((t.tipo_esperado.value, t.documento_esperado)) if t.usado else None,
         )
         for t, username in filas
     ]
     return PaginaTokens(items=items, total=total, pagina=pagina, paginas=paginas, conteos=conteos)
+
+
+def _faltan_patrimonio(db: Session, niveles: dict) -> set:
+    """Titulares con riesgo de medio alto para arriba a los que les falta la situación patrimonial."""
+    faltan = set()
+    for (tipo, doc), nivel in niveles.items():
+        if not riesgo.es_riesgo_alto(nivel):
+            continue
+        sujeto = (
+            db.query(Company).filter(Company.ruc == doc).first() if tipo == "empresa"
+            else db.query(Party).filter(Party.document_number == doc).first()
+        )
+        if sujeto is not None and riesgo.falta_patrimonio(sujeto):
+            faltan.add((tipo, doc))
+    return faltan
 
 
 def _niveles_de(db: Session, tokens: list) -> dict:

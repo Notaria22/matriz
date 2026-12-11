@@ -175,3 +175,43 @@ def motivos_empresa(empresa: dict, reglas: Reglas, riesgo_alto: bool = False) ->
     if riesgo_alto:
         motivos.append("calificacion")
     return _unicos(motivos)
+
+
+def falta_patrimonio(sujeto) -> bool:
+    """Calificado de medio alto para arriba y su última declaración no tiene la situación patrimonial."""
+    from app.models.company import Company
+    from app.services import comparecientes as svc
+
+    if not es_riesgo_alto(sujeto.riesgo_nivel):
+        return False
+    decl = svc.ultima_declaracion(sujeto) if isinstance(sujeto, Company) else svc.declaracion_vigente_persona(sujeto)
+    return not (decl is not None and decl.patrimonio)
+
+
+def links_pendientes(db: Session, claves: set[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """{(tipo, documento): link} del último link sin usar y vigente de cada titular."""
+    from datetime import datetime, timezone
+
+    from app.models.enums import TipoSujeto
+    from app.models.registration_token import RegistrationToken
+
+    if not claves:
+        return {}
+    ahora = datetime.now(timezone.utc).replace(tzinfo=None)
+    filas = (
+        db.query(RegistrationToken)
+        .filter(
+            RegistrationToken.usado.is_(False),
+            RegistrationToken.bloqueado.is_(False),
+            RegistrationToken.expira_en >= ahora,
+            RegistrationToken.documento_esperado.in_({d for _, d in claves}),
+        )
+        .order_by(RegistrationToken.creado_en.desc())
+        .all()
+    )
+    links: dict[tuple[str, str], str] = {}
+    for t in filas:
+        clave = (t.tipo_esperado.value if isinstance(t.tipo_esperado, TipoSujeto) else t.tipo_esperado, t.documento_esperado)
+        if clave in claves:
+            links.setdefault(clave, t.link)
+    return links

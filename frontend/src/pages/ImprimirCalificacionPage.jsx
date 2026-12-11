@@ -120,6 +120,13 @@ const ImprimirCalificacionPage = () => {
           </div>
         </section>
 
+        <section className="border border-gray-400 p-4 text-sm">
+          <p className="text-xs text-gray-500">Observaciones</p>
+          <p className="whitespace-pre-line break-words">
+            {datos.observacion?.trim() || "Sin observaciones."}
+          </p>
+        </section>
+
         <section className="border border-gray-400 p-4 grid grid-cols-2 gap-4 text-sm">
           <div>
             <p className="text-xs text-gray-500">Calificado por</p>

@@ -33,6 +33,146 @@ const PESTANAS = [
 const fichaDe = (tipo, documento) =>
   `/comparecientes?tipo=${tipo}&doc=${encodeURIComponent(documento)}`;
 
+const Paginacion = ({ datos, onCambiar }) =>
+  datos?.paginas > 1 ? (
+    <div className="flex items-center justify-between pt-2 text-sm">
+      <button
+        type="button"
+        onClick={() => onCambiar((p) => Math.max(1, p - 1))}
+        disabled={datos.pagina <= 1}
+        className="px-3 py-1.5 border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+      >
+        ← Anterior
+      </button>
+      <span className="text-gray-600">
+        Página {datos.pagina} de {datos.paginas} · {datos.total}
+      </span>
+      <button
+        type="button"
+        onClick={() => onCambiar((p) => Math.min(datos.paginas, p + 1))}
+        disabled={datos.pagina >= datos.paginas}
+        className="px-3 py-1.5 border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+      >
+        Siguiente →
+      </button>
+    </div>
+  ) : null;
+
+// Si ya tiene un link vigente sin usar, se copia ese en vez de generar otro
+const BotonLinkPatrimonio = ({ linkPendiente, onReenviar, onCopiar }) =>
+  linkPendiente ? (
+    <button
+      type="button"
+      onClick={() => onCopiar(linkPendiente)}
+      title="Ya tiene un enlace vigente sin usar"
+      className="text-amber-700 hover:text-amber-900 text-xs underline whitespace-nowrap"
+    >
+      Copiar link pendiente
+    </button>
+  ) : (
+    <button
+      type="button"
+      onClick={onReenviar}
+      title="Enlace nuevo para que complete la situación patrimonial"
+      className="text-red-600 hover:text-red-800 text-xs underline font-medium whitespace-nowrap"
+    >
+      Reenviar link
+    </button>
+  );
+
+// Calificados de medio alto para arriba a los que les falta la situación patrimonial
+const FaltaPatrimonio = ({ recargar, onCalificar, onReenviar, onCopiar }) => {
+  const [pagina, setPagina] = useState(1);
+  const [datos, setDatos] = useState(null);
+
+  useEffect(() => {
+    let vigente = true;
+    apiFetch(
+      `/api/riesgo/falta-patrimonio?pagina=${pagina}&por_pagina=${POR_PAGINA}`,
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => vigente && setDatos(d))
+      .catch(() => vigente && setDatos(null));
+    return () => {
+      vigente = false;
+    };
+  }, [pagina, recargar]);
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-gray-600">
+        Comparecientes calificados de medio alto para arriba cuyo último
+        formulario no tiene la situación patrimonial.
+      </p>
+      {!datos ? (
+        <p className="text-sm text-gray-500 py-6 text-center">Cargando...</p>
+      ) : datos.items.length === 0 ? (
+        <p className="text-sm text-gray-500 py-6 text-center">
+          No hay comparecientes con la situación patrimonial pendiente.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left text-gray-500">
+                <th className="pb-3 pr-4">Cliente</th>
+                <th className="pb-3 pr-4">Calificación</th>
+                <th className="pb-3">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {datos.items.map((it) => (
+                <tr
+                  key={`${it.tipo}-${it.documento}`}
+                  className="hover:bg-gray-50"
+                >
+                  <td className="py-3 pr-4">
+                    <div className="font-medium text-gray-900">{it.nombre}</div>
+                    <div className="text-xs text-gray-500">{it.documento}</div>
+                  </td>
+                  <td className="py-3 pr-4">
+                    <InsigniaRiesgo nivel={it.nivel} />
+                    {it.calificado_en && (
+                      <div className="text-xs text-gray-400 mt-1">
+                        {new Date(it.calificado_en).toLocaleDateString("es-EC")}
+                      </div>
+                    )}
+                  </td>
+                  <td className="py-3">
+                    <div className="flex items-center gap-3">
+                      <BotonLinkPatrimonio
+                        linkPendiente={it.link_pendiente}
+                        onCopiar={onCopiar}
+                        onReenviar={() => onReenviar(it)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCalificar(it.tipo, it.documento, it.nombre)
+                        }
+                        className="text-blue-600 hover:text-blue-800 text-xs underline"
+                      >
+                        Calificación
+                      </button>
+                      <Link
+                        to={fichaDe(it.tipo, it.documento)}
+                        className="text-gray-600 hover:text-gray-800 text-xs underline"
+                      >
+                        Ver compareciente
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Paginacion datos={datos} onCambiar={setPagina} />
+    </div>
+  );
+};
+
 // Formularios ya enviados que todavía no tienen calificación de riesgo
 const PorCalificar = ({ onCalificar, recargar }) => {
   const [mios, setMios] = useState(true);
@@ -130,29 +270,7 @@ const PorCalificar = ({ onCalificar, recargar }) => {
           </table>
         </div>
       )}
-      {datos?.paginas > 1 && (
-        <div className="flex items-center justify-between pt-2 text-sm">
-          <button
-            type="button"
-            onClick={() => setPagina((p) => Math.max(1, p - 1))}
-            disabled={datos.pagina <= 1}
-            className="px-3 py-1.5 border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
-          >
-            ← Anterior
-          </button>
-          <span className="text-gray-600">
-            Página {datos.pagina} de {datos.paginas} · {datos.total}
-          </span>
-          <button
-            type="button"
-            onClick={() => setPagina((p) => Math.min(datos.paginas, p + 1))}
-            disabled={datos.pagina >= datos.paginas}
-            className="px-3 py-1.5 border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
-          >
-            Siguiente →
-          </button>
-        </div>
-      )}
+      <Paginacion datos={datos} onCambiar={setPagina} />
     </div>
   );
 };
@@ -210,7 +328,7 @@ const GestionTokensPage = () => {
   };
 
   const cargarTokens = useCallback(async () => {
-    if (estado === "calificar") return;
+    if (estado === "calificar" || estado === "patrimonio") return;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -257,8 +375,13 @@ const GestionTokensPage = () => {
 
   const pestanas = isColaborador
     ? PESTANAS
-    : [...PESTANAS, { valor: "calificar", etiqueta: "Por calificar" }];
+    : [
+        ...PESTANAS,
+        { valor: "calificar", etiqueta: "Por calificar" },
+        { valor: "patrimonio", etiqueta: "Falta patrimonio" },
+      ];
   const enCalificar = estado === "calificar";
+  const enLista = enCalificar || estado === "patrimonio";
 
   // Si el documento ya está registrado, se trae el nombre
   const buscarNombre = async () => {
@@ -289,25 +412,40 @@ const GestionTokensPage = () => {
     }
   };
 
-  const generarToken = async () => {
+  const generarToken = () => {
     const error = validarDocumento();
     const faltaNombre =
       nombre.trim().length < 3 ? "Ingrese el nombre del compareciente" : "";
     setErrorDocumento(error);
     setErrorNombre(faltaNombre);
     if (error || faltaNombre) return;
+    enviarToken({
+      tipo,
+      documento: documento.trim().toUpperCase(),
+      nombre: nombre.trim(),
+      tipo_documento: tipoDocumento,
+    });
+  };
 
+  // Link nuevo para que complete la situación patrimonial; se muestra arriba
+  const generarLinkPatrimonio = (sujeto) => {
+    setCalificando(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    enviarToken({
+      tipo: sujeto.tipo,
+      documento: sujeto.documento,
+      nombre: sujeto.nombre,
+      tipo_documento: sujeto.tipo_documento,
+    });
+  };
+
+  const enviarToken = async (cuerpo) => {
     setGenerando(true);
     setLinkGenerado(null);
     try {
       const res = await apiFetch("/api/registro/generar-token", {
         method: "POST",
-        body: JSON.stringify({
-          tipo,
-          documento: documento.trim().toUpperCase(),
-          nombre: nombre.trim(),
-          tipo_documento: tipoDocumento,
-        }),
+        body: JSON.stringify(cuerpo),
       });
       if (res.ok) {
         const data = await res.json();
@@ -316,6 +454,7 @@ const GestionTokensPage = () => {
         setNombre("");
         toastRef.current.success("Enlace generado correctamente");
         cargarTokens();
+        setRecargarPendientes((n) => n + 1);
       } else {
         const data = await res.json().catch(() => ({}));
         const detalle = Array.isArray(data.detail)
@@ -626,6 +765,15 @@ const GestionTokensPage = () => {
                 setCalificando({ tipo: t, documento: d, nombre: n })
               }
             />
+          ) : estado === "patrimonio" ? (
+            <FaltaPatrimonio
+              recargar={recargarPendientes}
+              onCalificar={(t, d, n) =>
+                setCalificando({ tipo: t, documento: d, nombre: n })
+              }
+              onReenviar={generarLinkPatrimonio}
+              onCopiar={copiarLink}
+            />
           ) : loading && datos.items.length === 0 ? (
             <div className="flex items-center justify-center py-8">
               <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
@@ -755,6 +903,21 @@ const GestionTokensPage = () => {
                                     </span>
                                   )}
                                 </button>
+                                {tkn.falta_patrimonio && (
+                                  <BotonLinkPatrimonio
+                                    linkPendiente={tkn.link_pendiente}
+                                    onCopiar={copiarLink}
+                                    onReenviar={() =>
+                                      generarLinkPatrimonio({
+                                        tipo: tkn.tipo_esperado,
+                                        documento: tkn.documento_esperado,
+                                        nombre: tkn.nombre_compareciente,
+                                        tipo_documento:
+                                          tkn.documento_tipo_esperado,
+                                      })
+                                    }
+                                  />
+                                )}
                               </>
                             )}
                           </div>
@@ -767,7 +930,7 @@ const GestionTokensPage = () => {
             </div>
           )}
 
-          {!enCalificar && datos.paginas > 1 && (
+          {!enLista && datos.paginas > 1 && (
             <div className="flex items-center justify-between pt-2 text-sm">
               <button
                 type="button"
@@ -800,6 +963,14 @@ const GestionTokensPage = () => {
         documento={calificando?.documento}
         nombre={calificando?.nombre}
         onClose={() => setCalificando(null)}
+        onGenerarLink={(d) =>
+          generarLinkPatrimonio({
+            tipo: calificando?.tipo,
+            documento: calificando?.documento,
+            nombre: d?.nombre || calificando?.nombre,
+            tipo_documento: d?.tipo_documento,
+          })
+        }
         onGuardado={() => {
           cargarTokens();
           setRecargarPendientes((n) => n + 1);

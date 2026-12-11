@@ -87,11 +87,10 @@ def _historial(db: Session, sujeto) -> list[dict]:
 def _calificacion_json(db: Session, sujeto) -> dict:
     usuario = db.get(SystemUser, sujeto.riesgo_calificado_por) if sujeto.riesgo_calificado_por else None
     decl = svc.ultima_declaracion(sujeto) if isinstance(sujeto, Company) else svc.declaracion_vigente_persona(sujeto)
-    alto = riesgo.es_riesgo_alto(sujeto.riesgo_nivel)
     empresa = isinstance(sujeto, Company)
     return {
         "nombre": _nombre(sujeto),
-        "tipo_documento": "ruc" if empresa else (
+        "tipo_documento": ("extranjera" if sujeto.es_extranjera else "ruc") if empresa else (
             sujeto.document_type.value if sujeto.document_type else None
         ),
         "documento": sujeto.ruc if empresa else sujeto.document_number,
@@ -105,7 +104,7 @@ def _calificacion_json(db: Session, sujeto) -> dict:
             for m in ((decl.motivos_patrimonio or []) if decl is not None else [])
         ],
         # Calificado de medio alto para arriba y su última declaración no tiene la situación patrimonial
-        "falta_patrimonio": alto and not (decl is not None and decl.patrimonio),
+        "falta_patrimonio": riesgo.falta_patrimonio(sujeto),
         "historial": _historial(db, sujeto),
     }
 
@@ -218,6 +217,49 @@ def pendientes_de_calificar(
             "origen": registro.origen.value,
             "responsable": responsable.username if responsable else None,
             "motivos": [riesgo.MOTIVOS_TEXTO.get(m, m) for m in ((decl.motivos_patrimonio or []) if decl else [])],
+        })
+    return {"items": items, "total": total, "pagina": pagina, "paginas": paginas}
+
+
+@router.get("/api/riesgo/falta-patrimonio")
+def falta_patrimonio(
+    pagina: int = Query(1, ge=1),
+    por_pagina: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: SystemUser = Depends(get_current_user),
+):
+    """Calificados de medio alto para arriba cuyo último formulario no tiene la situación patrimonial."""
+    if current_user.rol.value == "colaborador":
+        raise HTTPException(status_code=403, detail="No tiene permiso para ver esta lista")
+    altos = list(riesgo.NIVELES_ALTOS)
+    sujetos = [
+        ("persona", s) for s in db.query(Party).filter(Party.riesgo_nivel.in_(altos))
+    ] + [
+        ("empresa", s) for s in db.query(Company).filter(Company.riesgo_nivel.in_(altos))
+    ]
+    filas = [(t, s) for t, s in sujetos if riesgo.falta_patrimonio(s)]
+    filas.sort(key=lambda f: f[1].riesgo_calificado_en or datetime.min, reverse=True)
+
+    total = len(filas)
+    paginas = max(1, -(-total // por_pagina))
+    pagina = min(pagina, paginas)
+    pagina_filas = filas[(pagina - 1) * por_pagina: pagina * por_pagina]
+    docs = {(t, s.ruc if t == "empresa" else s.document_number) for t, s in pagina_filas}
+    links = riesgo.links_pendientes(db, docs)
+    items = []
+    for tipo, s in pagina_filas:
+        empresa = tipo == "empresa"
+        documento = s.ruc if empresa else s.document_number
+        items.append({
+            "tipo": tipo,
+            "documento": documento,
+            "tipo_documento": ("extranjera" if s.es_extranjera else "ruc") if empresa else (
+                s.document_type.value if s.document_type else None
+            ),
+            "nombre": _nombre(s),
+            "nivel": s.riesgo_nivel.value,
+            "calificado_en": _utc(s.riesgo_calificado_en),
+            "link_pendiente": links.get((tipo, documento)),
         })
     return {"items": items, "total": total, "pagina": pagina, "paginas": paginas}
 

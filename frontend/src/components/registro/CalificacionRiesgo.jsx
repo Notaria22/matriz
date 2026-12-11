@@ -39,7 +39,7 @@ export const PanelCalificacion = ({
   tipo,
   documento,
   onGuardado,
-  onGenerarLink, // () => void: link nuevo para que complete la situación patrimonial
+  onGenerarLink, // (datos) => void: link nuevo para que complete la situación patrimonial
   onEditar, // () => void: completarla desde Editar compareciente
   onCargado, // (datos) => void: al cargar y al guardar
 }) => {
@@ -155,7 +155,7 @@ export const PanelCalificacion = ({
               {onGenerarLink && (
                 <button
                   type="button"
-                  onClick={onGenerarLink}
+                  onClick={() => onGenerarLink(datos)}
                   className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-medium"
                 >
                   Enviarle un link nuevo
@@ -282,6 +282,7 @@ export const ModalCalificacion = ({
   nombre,
   onClose,
   onGuardado,
+  onGenerarLink,
 }) => (
   <Modal
     isOpen={abierto}
@@ -294,6 +295,7 @@ export const ModalCalificacion = ({
         tipo={tipo}
         documento={documento}
         onGuardado={onGuardado}
+        onGenerarLink={onGenerarLink}
       />
     )}
   </Modal>
