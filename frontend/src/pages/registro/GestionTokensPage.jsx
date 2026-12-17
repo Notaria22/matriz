@@ -58,17 +58,44 @@ const Paginacion = ({ datos, onCambiar }) =>
     </div>
   ) : null;
 
-const LinkImprimirCalificacion = ({ tipo, documento }) => (
-  <a
-    href={`/comparecientes/calificacion/${tipo}/${encodeURIComponent(documento)}`}
-    target="_blank"
-    rel="noopener noreferrer"
-    title="Imprimir la calificación de riesgo"
-    className="text-gray-600 hover:text-gray-800 text-xs underline whitespace-nowrap"
-  >
-    Imprimir calificación
-  </a>
+// Botón de texto para la columna Acciones; todos del mismo ancho para que las filas queden alineadas
+// Ancho fijo por posición: 1 Formulario / Copiar link, 2 Compareciente / Eliminar, 3 Imprimir
+const ANCHO_ACCION = { 1: "w-[5.5rem]", 2: "w-[6.5rem]", 3: "w-[4.75rem]" };
+
+const claseAccion = (peligro, lugar) =>
+  `inline-flex items-center justify-center ${ANCHO_ACCION[lugar]} px-2 py-1 rounded-md border text-xs font-medium transition-colors ${peligro ? "border-red-200 text-red-600 hover:bg-red-50" : "border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300"}`;
+
+const Accion = ({ etiqueta, titulo, onClick, href, to, peligro, lugar }) => {
+  const props = {
+    title: titulo || etiqueta,
+    className: claseAccion(peligro, lugar),
+  };
+  if (to)
+    return (
+      <Link to={to} {...props}>
+        {etiqueta}
+      </Link>
+    );
+  if (href)
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+        {etiqueta}
+      </a>
+    );
+  return (
+    <button type="button" onClick={onClick} {...props}>
+      {etiqueta}
+    </button>
+  );
+};
+
+// Reserva el lugar de una acción que no aplica
+const HuecoAccion = ({ lugar }) => (
+  <span className={`inline-block ${ANCHO_ACCION[lugar]}`} />
 );
+
+const rutaCalificacion = (tipo, documento) =>
+  `/comparecientes/calificacion/${tipo}/${encodeURIComponent(documento)}`;
 
 // Si ya tiene un link vigente sin usar, se copia ese en vez de generar otro
 const BotonLinkPatrimonio = ({ linkPendiente, onReenviar, onCopiar }) =>
@@ -77,7 +104,7 @@ const BotonLinkPatrimonio = ({ linkPendiente, onReenviar, onCopiar }) =>
       type="button"
       onClick={() => onCopiar(linkPendiente)}
       title="Ya tiene un enlace vigente sin usar"
-      className="text-amber-700 hover:text-amber-900 text-xs underline whitespace-nowrap"
+      className="block mt-1 text-amber-700 hover:text-amber-900 text-xs underline whitespace-nowrap"
     >
       Copiar link pendiente
     </button>
@@ -86,7 +113,7 @@ const BotonLinkPatrimonio = ({ linkPendiente, onReenviar, onCopiar }) =>
       type="button"
       onClick={onReenviar}
       title="Enlace nuevo para que complete la situación patrimonial"
-      className="text-red-600 hover:text-red-800 text-xs underline font-medium whitespace-nowrap"
+      className="block mt-1 text-red-600 hover:text-red-800 text-xs underline font-medium whitespace-nowrap"
     >
       Reenviar link
     </button>
@@ -143,39 +170,40 @@ const FaltaPatrimonio = ({ recargar, onCalificar, onReenviar, onCopiar }) => {
                     <div className="text-xs text-gray-500">{it.documento}</div>
                   </td>
                   <td className="py-3 pr-4">
-                    <InsigniaRiesgo nivel={it.nivel} />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCalificar(it.tipo, it.documento, it.nombre)
+                      }
+                      title="Ver o cambiar la calificación"
+                    >
+                      <InsigniaRiesgo nivel={it.nivel} />
+                    </button>
                     {it.calificado_en && (
                       <div className="text-xs text-gray-400 mt-1">
                         {new Date(it.calificado_en).toLocaleDateString("es-EC")}
                       </div>
                     )}
+                    <BotonLinkPatrimonio
+                      linkPendiente={it.link_pendiente}
+                      onCopiar={onCopiar}
+                      onReenviar={() => onReenviar(it)}
+                    />
                   </td>
                   <td className="py-3">
-                    <div className="flex items-center gap-3">
-                      <BotonLinkPatrimonio
-                        linkPendiente={it.link_pendiente}
-                        onCopiar={onCopiar}
-                        onReenviar={() => onReenviar(it)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onCalificar(it.tipo, it.documento, it.nombre)
-                        }
-                        className="text-blue-600 hover:text-blue-800 text-xs underline"
-                      >
-                        Calificación
-                      </button>
-                      <LinkImprimirCalificacion
-                        tipo={it.tipo}
-                        documento={it.documento}
-                      />
-                      <Link
+                    <div className="flex items-center gap-1">
+                      <Accion
+                        etiqueta="Compareciente"
+                        lugar={2}
+                        titulo="Ver la ficha del compareciente"
                         to={fichaDe(it.tipo, it.documento)}
-                        className="text-gray-600 hover:text-gray-800 text-xs underline"
-                      >
-                        Ver compareciente
-                      </Link>
+                      />
+                      <Accion
+                        etiqueta="Imprimir"
+                        lugar={3}
+                        titulo="Imprimir la calificación de riesgo"
+                        href={rutaCalificacion(it.tipo, it.documento)}
+                      />
                     </div>
                   </td>
                 </tr>
@@ -272,12 +300,12 @@ const PorCalificar = ({ onCalificar, recargar }) => {
                       >
                         Calificar
                       </button>
-                      <Link
+                      <Accion
+                        etiqueta="Compareciente"
+                        lugar={2}
+                        titulo="Ver la ficha del compareciente"
                         to={fichaDe(it.tipo, it.documento)}
-                        className="text-gray-600 hover:text-gray-800 text-xs underline"
-                      >
-                        Ver compareciente
-                      </Link>
+                      />
                     </div>
                   </td>
                 </tr>
@@ -810,6 +838,7 @@ const GestionTokensPage = () => {
                     <th className="pb-3 pr-4">Vence en</th>
                     <th className="pb-3 pr-4">Creado</th>
                     <th className="pb-3 pr-4">Expira el</th>
+                    {!isColaborador && <th className="pb-3 pr-4">Riesgo</th>}
                     <th className="pb-3">Acciones</th>
                   </tr>
                 </thead>
@@ -859,47 +888,10 @@ const GestionTokensPage = () => {
                         >
                           {formatearFecha(tkn.expira_en)}
                         </td>
-                        <td className="py-3">
-                          <div className="flex items-center gap-2">
-                            {!tkn.usado &&
-                              !estaExpirado(tkn.expira_en) &&
-                              tkn.link && (
-                                <button
-                                  onClick={() => copiarLink(tkn.link)}
-                                  className="text-blue-600 hover:text-blue-800 text-xs underline"
-                                >
-                                  Copiar link
-                                </button>
-                              )}
-                            {!tkn.usado && (
-                              <button
-                                onClick={() => eliminarToken(tkn.token)}
-                                className="text-red-500 hover:text-red-700 text-xs underline"
-                              >
-                                Eliminar
-                              </button>
-                            )}
-                            {tkn.usado && (
-                              <a
-                                href={`/registro/formulario/${tkn.token}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-blue-600 hover:text-blue-800 text-xs underline"
-                              >
-                                Ver formulario
-                              </a>
-                            )}
-                            {tkn.usado && !isColaborador && (
+                        {!isColaborador && (
+                          <td className="py-3 pr-4">
+                            {tkn.usado ? (
                               <>
-                                <Link
-                                  to={fichaDe(
-                                    tkn.tipo_esperado,
-                                    tkn.documento_esperado,
-                                  )}
-                                  className="text-gray-600 hover:text-gray-800 text-xs underline"
-                                >
-                                  Ver compareciente
-                                </Link>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -909,7 +901,11 @@ const GestionTokensPage = () => {
                                       nombre: tkn.nombre_compareciente,
                                     })
                                   }
-                                  title="Calificar el riesgo"
+                                  title={
+                                    tkn.riesgo_nivel
+                                      ? "Ver o cambiar la calificación"
+                                      : "Calificar el riesgo"
+                                  }
                                 >
                                   {tkn.riesgo_nivel ? (
                                     <InsigniaRiesgo nivel={tkn.riesgo_nivel} />
@@ -919,12 +915,6 @@ const GestionTokensPage = () => {
                                     </span>
                                   )}
                                 </button>
-                                {tkn.riesgo_nivel && (
-                                  <LinkImprimirCalificacion
-                                    tipo={tkn.tipo_esperado}
-                                    documento={tkn.documento_esperado}
-                                  />
-                                )}
                                 {tkn.falta_patrimonio && (
                                   <BotonLinkPatrimonio
                                     linkPendiente={tkn.link_pendiente}
@@ -940,6 +930,66 @@ const GestionTokensPage = () => {
                                     }
                                   />
                                 )}
+                              </>
+                            ) : (
+                              <span className="text-gray-300">—</span>
+                            )}
+                          </td>
+                        )}
+                        <td className="py-3">
+                          <div className="flex items-center gap-1">
+                            {tkn.usado ? (
+                              <>
+                                <Accion
+                                  etiqueta="Formulario"
+                                  lugar={1}
+                                  titulo="Ver el formulario que llenó"
+                                  href={`/registro/formulario/${tkn.token}`}
+                                />
+                                {!isColaborador && (
+                                  <>
+                                    <Accion
+                                      etiqueta="Compareciente"
+                                      lugar={2}
+                                      titulo="Ver la ficha del compareciente"
+                                      to={fichaDe(
+                                        tkn.tipo_esperado,
+                                        tkn.documento_esperado,
+                                      )}
+                                    />
+                                    {tkn.riesgo_nivel ? (
+                                      <Accion
+                                        etiqueta="Imprimir"
+                                        lugar={3}
+                                        titulo="Imprimir la calificación de riesgo"
+                                        href={rutaCalificacion(
+                                          tkn.tipo_esperado,
+                                          tkn.documento_esperado,
+                                        )}
+                                      />
+                                    ) : (
+                                      <HuecoAccion lugar={3} />
+                                    )}
+                                  </>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                {!estaExpirado(tkn.expira_en) && tkn.link ? (
+                                  <Accion
+                                    etiqueta="Copiar link"
+                                    lugar={1}
+                                    onClick={() => copiarLink(tkn.link)}
+                                  />
+                                ) : (
+                                  <HuecoAccion lugar={1} />
+                                )}
+                                <Accion
+                                  etiqueta="Eliminar"
+                                  lugar={2}
+                                  peligro
+                                  onClick={() => eliminarToken(tkn.token)}
+                                />
                               </>
                             )}
                           </div>
