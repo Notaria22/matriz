@@ -58,18 +58,12 @@ const Paginacion = ({ datos, onCambiar }) =>
     </div>
   ) : null;
 
-// Botón de texto para la columna Acciones; todos del mismo ancho para que las filas queden alineadas
-// Ancho fijo por posición: 1 Formulario / Copiar link, 2 Compareciente / Eliminar, 3 Imprimir
-const ANCHO_ACCION = { 1: "w-[5.5rem]", 2: "w-[6.5rem]", 3: "w-[4.75rem]" };
+// Botón de texto para la columna Acciones: una acción por línea, todas del mismo ancho
+const claseAccion = (peligro) =>
+  `block w-full text-left px-2.5 py-1 rounded-md border text-xs font-medium whitespace-nowrap transition-colors ${peligro ? "border-red-200 text-red-600 hover:bg-red-50" : "border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300"}`;
 
-const claseAccion = (peligro, lugar) =>
-  `inline-flex items-center justify-center ${ANCHO_ACCION[lugar]} px-2 py-1 rounded-md border text-xs font-medium transition-colors ${peligro ? "border-red-200 text-red-600 hover:bg-red-50" : "border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300"}`;
-
-const Accion = ({ etiqueta, titulo, onClick, href, to, peligro, lugar }) => {
-  const props = {
-    title: titulo || etiqueta,
-    className: claseAccion(peligro, lugar),
-  };
+const Accion = ({ etiqueta, onClick, href, to, peligro }) => {
+  const props = { className: claseAccion(peligro) };
   if (to)
     return (
       <Link to={to} {...props}>
@@ -89,9 +83,8 @@ const Accion = ({ etiqueta, titulo, onClick, href, to, peligro, lugar }) => {
   );
 };
 
-// Reserva el lugar de una acción que no aplica
-const HuecoAccion = ({ lugar }) => (
-  <span className={`inline-block ${ANCHO_ACCION[lugar]}`} />
+const ListaAcciones = ({ children }) => (
+  <div className="flex flex-col gap-1 w-56">{children}</div>
 );
 
 const rutaCalificacion = (tipo, documento) =>
@@ -191,20 +184,16 @@ const FaltaPatrimonio = ({ recargar, onCalificar, onReenviar, onCopiar }) => {
                     />
                   </td>
                   <td className="py-3">
-                    <div className="flex items-center gap-1">
+                    <ListaAcciones>
                       <Accion
-                        etiqueta="Compareciente"
-                        lugar={2}
-                        titulo="Ver la ficha del compareciente"
+                        etiqueta="Ver ficha del compareciente"
                         to={fichaDe(it.tipo, it.documento)}
                       />
                       <Accion
-                        etiqueta="Imprimir"
-                        lugar={3}
-                        titulo="Imprimir la calificación de riesgo"
+                        etiqueta="Imprimir calificación de riesgo"
                         href={rutaCalificacion(it.tipo, it.documento)}
                       />
-                    </div>
+                    </ListaAcciones>
                   </td>
                 </tr>
               ))}
@@ -290,23 +279,18 @@ const PorCalificar = ({ onCalificar, recargar }) => {
                     {it.motivos.length ? it.motivos.join("; ") : "—"}
                   </td>
                   <td className="py-3">
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
+                    <ListaAcciones>
+                      <Accion
+                        etiqueta="Calificar riesgo"
                         onClick={() =>
                           onCalificar(it.tipo, it.documento, it.nombre)
                         }
-                        className="text-blue-600 hover:text-blue-800 text-xs underline"
-                      >
-                        Calificar
-                      </button>
+                      />
                       <Accion
-                        etiqueta="Compareciente"
-                        lugar={2}
-                        titulo="Ver la ficha del compareciente"
+                        etiqueta="Ver ficha del compareciente"
                         to={fichaDe(it.tipo, it.documento)}
                       />
-                    </div>
+                    </ListaAcciones>
                   </td>
                 </tr>
               ))}
@@ -937,62 +921,50 @@ const GestionTokensPage = () => {
                           </td>
                         )}
                         <td className="py-3">
-                          <div className="flex items-center gap-1">
+                          <ListaAcciones>
                             {tkn.usado ? (
                               <>
                                 <Accion
-                                  etiqueta="Formulario"
-                                  lugar={1}
-                                  titulo="Ver el formulario que llenó"
+                                  etiqueta="Ver o imprimir formulario"
                                   href={`/registro/formulario/${tkn.token}`}
                                 />
                                 {!isColaborador && (
                                   <>
                                     <Accion
-                                      etiqueta="Compareciente"
-                                      lugar={2}
-                                      titulo="Ver la ficha del compareciente"
+                                      etiqueta="Ver ficha del compareciente"
                                       to={fichaDe(
                                         tkn.tipo_esperado,
                                         tkn.documento_esperado,
                                       )}
                                     />
-                                    {tkn.riesgo_nivel ? (
+                                    {tkn.riesgo_nivel && (
                                       <Accion
-                                        etiqueta="Imprimir"
-                                        lugar={3}
-                                        titulo="Imprimir la calificación de riesgo"
+                                        etiqueta="Imprimir calificación de riesgo"
                                         href={rutaCalificacion(
                                           tkn.tipo_esperado,
                                           tkn.documento_esperado,
                                         )}
                                       />
-                                    ) : (
-                                      <HuecoAccion lugar={3} />
                                     )}
                                   </>
                                 )}
                               </>
                             ) : (
                               <>
-                                {!estaExpirado(tkn.expira_en) && tkn.link ? (
+                                {!estaExpirado(tkn.expira_en) && tkn.link && (
                                   <Accion
-                                    etiqueta="Copiar link"
-                                    lugar={1}
+                                    etiqueta="Copiar link del formulario"
                                     onClick={() => copiarLink(tkn.link)}
                                   />
-                                ) : (
-                                  <HuecoAccion lugar={1} />
                                 )}
                                 <Accion
-                                  etiqueta="Eliminar"
-                                  lugar={2}
+                                  etiqueta="Eliminar link"
                                   peligro
                                   onClick={() => eliminarToken(tkn.token)}
                                 />
                               </>
                             )}
-                          </div>
+                          </ListaAcciones>
                         </td>
                       </tr>
                     );
