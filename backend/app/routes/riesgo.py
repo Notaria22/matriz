@@ -97,6 +97,7 @@ def _calificacion_json(db: Session, sujeto) -> dict:
         "nivel": sujeto.riesgo_nivel.value if sujeto.riesgo_nivel else None,
         "observacion": sujeto.riesgo_observacion,
         "calificado_por": usuario.nombre if usuario else None,
+        "calificado_por_iniciales": usuario.iniciales if usuario else None,
         "calificado_en": _utc(sujeto.riesgo_calificado_en),
         # Motivos de riesgo que detectó el formulario (ayudan a calificar)
         "motivos": [

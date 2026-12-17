@@ -58,6 +58,18 @@ const Paginacion = ({ datos, onCambiar }) =>
     </div>
   ) : null;
 
+const LinkImprimirCalificacion = ({ tipo, documento }) => (
+  <a
+    href={`/comparecientes/calificacion/${tipo}/${encodeURIComponent(documento)}`}
+    target="_blank"
+    rel="noopener noreferrer"
+    title="Imprimir la calificación de riesgo"
+    className="text-gray-600 hover:text-gray-800 text-xs underline whitespace-nowrap"
+  >
+    Imprimir calificación
+  </a>
+);
+
 // Si ya tiene un link vigente sin usar, se copia ese en vez de generar otro
 const BotonLinkPatrimonio = ({ linkPendiente, onReenviar, onCopiar }) =>
   linkPendiente ? (
@@ -154,6 +166,10 @@ const FaltaPatrimonio = ({ recargar, onCalificar, onReenviar, onCopiar }) => {
                       >
                         Calificación
                       </button>
+                      <LinkImprimirCalificacion
+                        tipo={it.tipo}
+                        documento={it.documento}
+                      />
                       <Link
                         to={fichaDe(it.tipo, it.documento)}
                         className="text-gray-600 hover:text-gray-800 text-xs underline"
@@ -903,6 +919,12 @@ const GestionTokensPage = () => {
                                     </span>
                                   )}
                                 </button>
+                                {tkn.riesgo_nivel && (
+                                  <LinkImprimirCalificacion
+                                    tipo={tkn.tipo_esperado}
+                                    documento={tkn.documento_esperado}
+                                  />
+                                )}
                                 {tkn.falta_patrimonio && (
                                   <BotonLinkPatrimonio
                                     linkPendiente={tkn.link_pendiente}

@@ -6,6 +6,16 @@ import { NIVELES_RIESGO } from "../utils/reglasRiesgo";
 
 const TIPOS_DOC = { cedula: "Cédula", pasaporte: "Pasaporte", ruc: "RUC" };
 
+// Las del usuario en el sistema (ej. "R.G."); si no tiene, se arman del nombre
+const iniciales = (datos) =>
+  datos.calificado_por_iniciales?.trim() ||
+  (datos.calificado_por || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((p) => `${p[0].toUpperCase()}.`)
+    .join("");
+
 /** Calificación de riesgo vigente de un compareciente, para imprimir y firmar. */
 const ImprimirCalificacionPage = () => {
   const { tipo, documento } = useParams();
@@ -19,8 +29,10 @@ const ImprimirCalificacionPage = () => {
           `/api/riesgo/calificacion/${tipo}/${encodeURIComponent(documento)}`,
         );
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) setError(data.detail || "No se pudo cargar la calificación.");
-        else if (!data.nivel) setError("El compareciente aún no está calificado.");
+        if (!res.ok)
+          setError(data.detail || "No se pudo cargar la calificación.");
+        else if (!data.nivel)
+          setError("El compareciente aún no está calificado.");
         else setDatos(data);
       } catch {
         setError("Error de conexión.");
@@ -130,7 +142,9 @@ const ImprimirCalificacionPage = () => {
         <section className="border border-gray-400 p-4 grid grid-cols-2 gap-4 text-sm">
           <div>
             <p className="text-xs text-gray-500">Calificado por</p>
-            <p className="font-medium">{datos.calificado_por || "—"}</p>
+            <p className="font-medium">
+              {iniciales(datos) || "—"}
+            </p>
           </div>
           <div>
             <p className="text-xs text-gray-500">Fecha de calificación</p>
@@ -141,7 +155,7 @@ const ImprimirCalificacionPage = () => {
         <div className="pt-24 flex justify-center">
           <div className="w-72 border-t border-gray-900 pt-1 text-center text-sm">
             <p className="font-semibold">
-              Matrizador {datos.calificado_por || ""}
+              Matrizador {iniciales(datos)}
             </p>
           </div>
         </div>
