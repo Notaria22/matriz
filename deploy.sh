@@ -12,7 +12,6 @@ set -euo pipefail
 RAIZ="${MATRIZ_DIR:-$HOME/matriz}"
 RAMA="${MATRIZ_RAMA:-develop}"
 RESPALDOS="${MATRIZ_RESPALDOS:-$HOME/matriz-respaldos}"
-URL_SALUD="http://127.0.0.1:8080/health"
 
 paso() { printf '\n==> %s\n' "$1"; }
 
@@ -21,6 +20,7 @@ cd "$RAIZ"
 
 # shellcheck disable=SC1091
 set -a; . ./.env; set +a
+URL_SALUD="http://127.0.0.1:${PUERTO_WEB:-8080}/health"
 
 # --- 1. Respaldo ANTES de tocar nada (si la base ya está corriendo) ---
 paso "Respaldando la base de datos"

@@ -2,7 +2,7 @@ name: Desplegar
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, feature/ia-piloto]
   workflow_dispatch:
 
 concurrency:
@@ -35,3 +35,17 @@ jobs:
           git fetch origin develop
           git reset --hard origin/develop
           bash ./deploy.sh
+
+  piloto_ia:
+    name: Piloto IA (msi-server, Docker)
+    if: github.ref == 'refs/heads/feature/ia-piloto'
+    runs-on: [self-hosted, linux, matriz-dev]
+    steps:
+      - name: Desplegar
+        shell: bash
+        run: |
+          cd ~/matriz-ia
+          git fetch origin feature/ia-piloto
+          git reset --hard origin/feature/ia-piloto
+          MATRIZ_DIR="$HOME/matriz-ia" MATRIZ_RAMA=feature/ia-piloto \
+            MATRIZ_RESPALDOS="$HOME/matriz-ia-respaldos" bash ./deploy.sh

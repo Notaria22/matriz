@@ -11,6 +11,8 @@ import ImprimirCalificacionPage from "./pages/ImprimirCalificacionPage";
 import { useAuth } from "./context/AuthContext";
 import TestInlinePage from "./pages/TestInlinePage";
 import MatricesIndexPage from "./pages/matrices/MatricesIndexPage";
+import TramitesIAPage from "./pages/matrices/ia/TramitesIAPage";
+import TramiteIAPage from "./pages/matrices/ia/TramiteIAPage";
 import FormularioMatrizCompraventa from "./pages/matrices/compraventa/FormularioCompraventa";
 import FormularioMatrizPromesa from "./pages/matrices/promesa/FormularioPromesa";
 import FormularioMatrizCesion from "./pages/matrices/cesion/FormularioCesion";
@@ -163,6 +165,26 @@ function App() {
             <ProtectedRoute>
               <MainLayout>
                 <MatricesIndexPage />
+              </MainLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/matrices/ia"
+          element={
+            <ProtectedRoute allowedRoles={["admin", "notaria", "lexdata"]}>
+              <MainLayout>
+                <TramitesIAPage />
+              </MainLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/matrices/ia/:id"
+          element={
+            <ProtectedRoute allowedRoles={["admin", "notaria", "lexdata"]}>
+              <MainLayout>
+                <TramiteIAPage />
               </MainLayout>
             </ProtectedRoute>
           }

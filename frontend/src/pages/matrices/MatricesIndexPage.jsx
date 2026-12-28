@@ -5,6 +5,7 @@ import {
   Scale,
   Gift,
   HandshakeIcon,
+  Sparkles,
 } from "lucide-react";
 
 const tiposContrato = [
@@ -17,6 +18,16 @@ const tiposContrato = [
     path: "/matrices/compraventa",
     disponible: true,
     color: "blue",
+  },
+  {
+    id: "compraventa_ia",
+    nombre: "Compraventa con IA (piloto)",
+    descripcion:
+      "Suba los documentos y la IA extrae los datos y los compara con los comparecientes registrados.",
+    icon: Sparkles,
+    path: "/matrices/ia",
+    disponible: true,
+    color: "indigo",
   },
   {
     id: "promesa",
@@ -66,6 +77,12 @@ const colorMap = {
     icon: "text-purple-600",
     border: "border-purple-200",
     hover: "hover:border-purple-400 hover:bg-purple-50",
+  },
+  indigo: {
+    bg: "bg-indigo-50",
+    icon: "text-indigo-600",
+    border: "border-indigo-200",
+    hover: "hover:border-indigo-400 hover:bg-indigo-50",
   },
   green: {
     bg: "bg-green-50",

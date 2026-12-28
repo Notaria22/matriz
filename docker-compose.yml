@@ -37,7 +37,7 @@ services:
         VITE_API_URL: ${PUBLIC_URL}
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "${PUERTO_WEB:-8080}:80"
     depends_on:
       - backend
 

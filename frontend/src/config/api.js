@@ -60,4 +60,13 @@ export const apiFetch = async (endpoint, options = {}) => {
   return response;
 };
 
+export const apiUpload = async (endpoint, formData) => {
+  const token = getToken();
+  return fetch(getApiUrl(endpoint), {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+};
+
 export default API_CONFIG;
