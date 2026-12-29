@@ -1,7 +1,7 @@
 """
-Evalúa la extracción de datos con uno o varios modelos (OpenAI o Bedrock).
+Evalúa la extracción de datos con uno o varios modelos (OpenAI o Anthropic).
 
-El proveedor se deduce del nombre del modelo: gpt-... va a OpenAI y el resto a Bedrock.
+El proveedor se deduce del nombre del modelo: claude-... va a Anthropic y el resto a OpenAI.
 
 Estructura de la carpeta de casos:
 
@@ -24,7 +24,7 @@ Uso dentro del contenedor del backend:
 
     python scripts/evaluar_extraccion.py --casos /app/uploads/evaluacion --generar-esperado
     python scripts/evaluar_extraccion.py --casos /app/uploads/evaluacion \
-        --modelos gpt-6.1-terra us.amazon.nova-2-lite-v1:0 --salida /app/uploads/evaluacion/reporte.json
+        --modelos gpt-6.1-terra claude-sonnet-5-5 --salida /app/uploads/evaluacion/reporte.json
 
 --generar-esperado crea esperado.json con lo que extrae el modelo, para que una persona
 lo corrija a mano. No sobrescribe un esperado.json existente.

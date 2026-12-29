@@ -1,26 +1,24 @@
 """Llamadas a los modelos de IA con salida estructurada.
 
-El admin elige el proveedor ("openai" o "bedrock") en la pantalla de trámites con IA; si
+El admin elige el proveedor ("openai" o "anthropic") en la pantalla de trámites con IA; si
 nunca lo eligió, se usa IA_PROVEEDOR del .env. Cada proveedor tiene en el .env su llave y sus
-modelos por tarea (OPENAI_MODELO_* y BEDROCK_MODELO_*). La llamada va
+modelos por tarea (OPENAI_MODELO_* y ANTHROPIC_MODELO_*). La llamada va
 al proveedor que corresponde al nombre del modelo, así el script de evaluación puede
 comparar modelos de los dos.
 
-El contenido se arma en un formato neutro (el de Bedrock):
+El contenido se arma en un formato neutro:
     {"text": "..."}  o  {"image": {"format": "jpeg", "source": {"bytes": b"..."}}}
 """
 import base64
 import copy
 import json
-import os
-import re
 import time
 from dataclasses import dataclass
 
 from app.config import settings
 from app.ia.precios import costo_usd
 
-PROVEEDORES = ("openai", "bedrock")
+PROVEEDORES = ("openai", "anthropic")
 
 # Los modelos de OpenAI razonan antes de responder y esos tokens cuentan como salida.
 MARGEN_RAZONAMIENTO = 4000
@@ -47,7 +45,7 @@ def modelo_para(tarea: str, proveedor: str | None = None) -> str:
     """
     proveedor = (proveedor or settings.IA_PROVEEDOR).strip().lower()
     if proveedor not in PROVEEDORES:
-        raise ErrorIA(f"El proveedor de IA '{proveedor}' no es válido. Use openai o bedrock.")
+        raise ErrorIA(f"El proveedor de IA '{proveedor}' no es válido. Use openai o anthropic.")
     variable = f"{proveedor.upper()}_MODELO_{tarea.upper()}"
     modelo = getattr(settings, variable, "").strip()
     if not modelo:
@@ -59,13 +57,13 @@ def proveedor_configurado(proveedor: str) -> bool:
     """Si el servidor tiene la llave del proveedor en el .env (sin revelarla)."""
     if proveedor == "openai":
         return bool(settings.OPENAI_API_KEY)
-    if proveedor == "bedrock":
-        return bool(os.environ.get("AWS_ACCESS_KEY_ID") and os.environ.get("AWS_SECRET_ACCESS_KEY"))
+    if proveedor == "anthropic":
+        return bool(settings.ANTHROPIC_API_KEY)
     return False
 
 
 def proveedor_de(modelo: str) -> str:
-    return "openai" if re.match(r"(gpt-|o\d)", modelo) else "bedrock"
+    return "anthropic" if modelo.startswith("claude-") else "openai"
 
 
 def invocar_estructurado(
@@ -78,78 +76,87 @@ def invocar_estructurado(
     max_tokens: int = 5000,
 ) -> ResultadoIA:
     """Llama al modelo obligándolo a responder con el esquema JSON indicado."""
-    if proveedor_de(modelo) == "openai":
-        return _invocar_openai(modelo, sistema, contenido, herramienta, descripcion, esquema, max_tokens)
-    return _invocar_bedrock(modelo, sistema, contenido, herramienta, descripcion, esquema, max_tokens)
+    if proveedor_de(modelo) == "anthropic":
+        return _invocar_anthropic(modelo, sistema, contenido, herramienta, descripcion, esquema, max_tokens)
+    return _invocar_openai(modelo, sistema, contenido, herramienta, descripcion, esquema, max_tokens)
 
 
-# --- Amazon Bedrock -------------------------------------------------------------------
+# --- Anthropic ------------------------------------------------------------------------
 
-_bedrock_cliente = None
-
-
-def _bedrock():
-    global _bedrock_cliente
-    if _bedrock_cliente is None:
-        import boto3
-        from botocore.config import Config
-
-        _bedrock_cliente = boto3.client(
-            "bedrock-runtime",
-            region_name=settings.AWS_REGION,
-            config=Config(read_timeout=300, retries={"max_attempts": 3, "mode": "adaptive"}),
-        )
-    return _bedrock_cliente
+_anthropic_cliente = None
 
 
-def _invocar_bedrock(modelo, sistema, contenido, herramienta, descripcion, esquema, max_tokens) -> ResultadoIA:
-    from botocore.exceptions import BotoCoreError, ClientError
+def _anthropic():
+    global _anthropic_cliente
+    if _anthropic_cliente is None:
+        if not settings.ANTHROPIC_API_KEY:
+            raise ErrorIA("Falta ANTHROPIC_API_KEY en el .env del servidor.")
+        from anthropic import Anthropic
 
-    # AWS recomienda decodificación codiciosa (topK 1) para que Nova use bien las herramientas.
-    extra = {"inferenceConfig": {"topK": 1}} if "nova" in modelo else {}
+        _anthropic_cliente = Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=300, max_retries=3)
+    return _anthropic_cliente
+
+
+def _contenido_anthropic(contenido: list[dict]) -> list[dict]:
+    partes = []
+    for bloque in contenido:
+        if "text" in bloque:
+            partes.append({"type": "text", "text": bloque["text"]})
+        elif "image" in bloque:
+            imagen = bloque["image"]
+            partes.append({"type": "image", "source": {
+                "type": "base64",
+                "media_type": f"image/{imagen.get('format', 'jpeg')}",
+                "data": base64.b64encode(imagen["source"]["bytes"]).decode("ascii"),
+            }})
+    return partes
+
+
+def _invocar_anthropic(modelo, sistema, contenido, herramienta, descripcion, esquema, max_tokens) -> ResultadoIA:
+    import anthropic
+
     inicio = time.monotonic()
     try:
-        respuesta = _bedrock().converse(
-            modelId=modelo,
-            system=[{"text": sistema}],
-            messages=[{"role": "user", "content": contenido}],
-            inferenceConfig={"maxTokens": max_tokens, "temperature": 0.00001},
-            additionalModelRequestFields=extra,
-            toolConfig={
-                "tools": [{"toolSpec": {
-                    "name": herramienta,
-                    "description": descripcion,
-                    "inputSchema": {"json": esquema},
-                }}],
-                "toolChoice": {"tool": {"name": herramienta}},
-            },
+        respuesta = _anthropic().messages.create(
+            model=modelo,
+            max_tokens=max_tokens,
+            system=f"{sistema}\n\nResponda solo con el JSON pedido ({herramienta}): {descripcion}",
+            messages=[{"role": "user", "content": _contenido_anthropic(contenido)}],
+            # Salida estructurada: la respuesta cumple el esquema, igual que en OpenAI.
+            output_config={"format": {"type": "json_schema", "schema": esquema_estricto(esquema)}},
         )
-    except ClientError as e:
-        codigo = e.response.get("Error", {}).get("Code", "")
-        mensaje = e.response.get("Error", {}).get("Message", str(e))
-        raise ErrorIA(f"Bedrock respondió {codigo}: {mensaje}") from e
-    except BotoCoreError as e:
-        raise ErrorIA(f"No se pudo conectar con Bedrock: {e}") from e
-
+    except anthropic.APIStatusError as e:
+        detalle = None
+        if isinstance(e.body, dict):
+            detalle = (e.body.get("error") or {}).get("message")
+        raise ErrorIA(f"Anthropic respondió {e.status_code}: {detalle or e.message}") from e
+    except anthropic.APIConnectionError as e:
+        raise ErrorIA(f"No se pudo conectar con Anthropic: {e}") from e
     duracion_ms = int((time.monotonic() - inicio) * 1000)
-    uso = respuesta.get("usage", {})
-    entrada = uso.get("inputTokens", 0)
-    salida = uso.get("outputTokens", 0)
 
-    motivo = respuesta.get("stopReason")
-    bloques = respuesta.get("output", {}).get("message", {}).get("content", [])
-    datos = next((b["toolUse"]["input"] for b in bloques if "toolUse" in b), None)
-    if datos is None:
-        raise ErrorIA(f"El modelo no devolvió la estructura pedida (motivo: {motivo}).")
-    if motivo == "max_tokens":
+    if respuesta.stop_reason == "max_tokens":
         raise ErrorIA("La respuesta del modelo quedó incompleta por exceder el máximo de tokens.")
+    if respuesta.stop_reason == "refusal":
+        raise ErrorIA("El modelo se negó a responder.")
+
+    texto = "".join(b.text for b in respuesta.content if getattr(b, "type", "") == "text")
+    try:
+        datos = json.loads(texto)
+    except json.JSONDecodeError as e:
+        raise ErrorIA("El modelo no devolvió la estructura pedida.") from e
+
+    uso = respuesta.usage
+    cacheados = getattr(uso, "cache_read_input_tokens", 0) or 0
+    # Anthropic cuenta aparte los tokens leídos de caché; aquí la entrada los incluye.
+    entrada = (uso.input_tokens or 0) + cacheados
+    salida = uso.output_tokens or 0
 
     return ResultadoIA(
         datos=datos,
         modelo=modelo,
         tokens_entrada=entrada,
         tokens_salida=salida,
-        costo_usd=costo_usd(modelo, entrada, salida),
+        costo_usd=costo_usd(modelo, entrada, salida, cacheados),
         duracion_ms=duracion_ms,
     )
 
@@ -187,8 +194,8 @@ def _contenido_openai(contenido: list[dict]) -> list[dict]:
 
 
 def esquema_estricto(esquema: dict) -> dict:
-    """El modo estricto de OpenAI exige additionalProperties: false y todas las propiedades
-    en required, en cada objeto del esquema."""
+    """La salida estructurada de OpenAI y de Anthropic exige additionalProperties: false, y
+    OpenAI además todas las propiedades en required, en cada objeto del esquema."""
     def ajustar(nodo):
         if isinstance(nodo, list):
             return [ajustar(n) for n in nodo]

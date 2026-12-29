@@ -52,7 +52,7 @@ class CambiarProveedor(BaseModel):
     proveedor: str
 
 
-NOMBRES_PROVEEDOR = {"openai": "OpenAI", "bedrock": "AWS Bedrock"}
+NOMBRES_PROVEEDOR = {"openai": "OpenAI", "anthropic": "Anthropic"}
 
 
 class GuardarDecision(BaseModel):

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import SessionLocal
 from app.ia.analizador import analizar
-from app.ia.cliente import ErrorIA, modelo_para
+from app.ia.cliente import PROVEEDORES, ErrorIA, modelo_para
 from app.ia.pdf import ErrorPDF, PDFLeido, leer_pdf
 from app.ia.prompts import VERSION_PROMPTS
 from app.models.tramite_ia import ConfiguracionIA, TramiteArchivo, TramiteIA, TramitePaso
@@ -65,7 +65,10 @@ def _registrar_paso(db: Session, tramite_id: int, archivo_id: int, paso: str, ll
 def proveedor_activo(db: Session) -> str:
     """Proveedor de IA vigente: el último que eligió el admin o, si nunca eligió, el del .env."""
     ultimo = db.query(ConfiguracionIA).order_by(ConfiguracionIA.id.desc()).first()
-    return ultimo.proveedor if ultimo else settings.IA_PROVEEDOR.strip().lower()
+    # Un proveedor que ya no existe (por ejemplo, bedrock) cae al del .env.
+    if ultimo and ultimo.proveedor in PROVEEDORES:
+        return ultimo.proveedor
+    return settings.IA_PROVEEDOR.strip().lower()
 
 
 def _analizar_archivo(db: Session, archivo: TramiteArchivo, usuario: str, proveedor: str) -> None:
