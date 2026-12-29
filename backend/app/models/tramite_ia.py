@@ -101,3 +101,13 @@ class TramiteDecision(Base):
     decidido_en = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     tramite = relationship("TramiteIA", back_populates="decisiones")
+
+
+class ConfiguracionIA(Base):
+    """Cada cambio del proveedor de IA hecho por el admin. La fila más reciente es la vigente."""
+    __tablename__ = "configuracion_ia"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    proveedor = Column(String(20), nullable=False)
+    cambiado_por = Column(String(100), nullable=False)
+    cambiado_en = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

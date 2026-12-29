@@ -15,7 +15,9 @@ from app.models.template import Template
 from app.models.access_log import AccessLog
 from app.models.contador_mensual import ContadorMensual
 from app.models.riesgo import AceptacionTerminos, CalificacionRiesgo, ListaRiesgo
-from app.models.tramite_ia import TramiteArchivo, TramiteCompareciente, TramiteDecision, TramiteIA, TramitePaso
+from app.models.tramite_ia import (
+    ConfiguracionIA, TramiteArchivo, TramiteCompareciente, TramiteDecision, TramiteIA, TramitePaso,
+)
 
 __all__ = [
     "SystemUser",
@@ -37,6 +39,7 @@ __all__ = [
     "CalificacionRiesgo",
     "ListaRiesgo",
     "TramiteIA",
+    "ConfiguracionIA",
     "TramiteArchivo",
     "TramitePaso",
     "TramiteCompareciente",

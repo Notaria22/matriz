@@ -4,12 +4,13 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import SessionLocal
 from app.ia.analizador import analizar
-from app.ia.cliente import ErrorIA
+from app.ia.cliente import ErrorIA, modelo_para
 from app.ia.pdf import ErrorPDF, PDFLeido, leer_pdf
 from app.ia.prompts import VERSION_PROMPTS
-from app.models.tramite_ia import TramiteArchivo, TramiteIA, TramitePaso
+from app.models.tramite_ia import ConfiguracionIA, TramiteArchivo, TramiteIA, TramitePaso
 from app.utils.anexos import UPLOADS_DIR
 
 logger = logging.getLogger(__name__)
@@ -61,10 +62,21 @@ def _registrar_paso(db: Session, tramite_id: int, archivo_id: int, paso: str, ll
     ))
 
 
-def _analizar_archivo(db: Session, archivo: TramiteArchivo, usuario: str) -> None:
+def proveedor_activo(db: Session) -> str:
+    """Proveedor de IA vigente: el último que eligió el admin o, si nunca eligió, el del .env."""
+    ultimo = db.query(ConfiguracionIA).order_by(ConfiguracionIA.id.desc()).first()
+    return ultimo.proveedor if ultimo else settings.IA_PROVEEDOR.strip().lower()
+
+
+def _analizar_archivo(db: Session, archivo: TramiteArchivo, usuario: str, proveedor: str) -> None:
     try:
         pdf: PDFLeido = leer_pdf(Path(archivo.ruta).read_bytes())
-        resultado = analizar(pdf, tipo_declarado=archivo.tipo_declarado)
+        resultado = analizar(
+            pdf,
+            modelo_clasificar=modelo_para("clasificar", proveedor),
+            modelo_extraer=modelo_para("extraer", proveedor),
+            tipo_declarado=archivo.tipo_declarado,
+        )
         for paso, llamada in resultado.llamadas:
             _registrar_paso(db, archivo.tramite_id, archivo.id, paso, llamada, usuario)
         if resultado.verificacion is not None:
@@ -99,9 +111,10 @@ def analizar_tramite(tramite_id: int, usuario: str) -> None:
         tramite = db.get(TramiteIA, tramite_id)
         if tramite is None:
             return
+        proveedor = proveedor_activo(db)
         for archivo in tramite.archivos:
             if archivo.estado in ("recibido", "error"):
-                _analizar_archivo(db, archivo, usuario)
+                _analizar_archivo(db, archivo, usuario, proveedor)
                 db.commit()
         hubo_error = any(a.estado == "error" for a in tramite.archivos)
         tramite.estado = "con_errores" if hubo_error else "analizado"

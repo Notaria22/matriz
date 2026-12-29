@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.ia.cliente import PROVEEDORES, modelo_para, proveedor_configurado
 from app.ia.consolidador import consolidar
 from app.ia.esquemas import TIPOS_DOCUMENTO
 from app.ia.pdf import ErrorPDF
@@ -13,9 +14,13 @@ from app.ia.prompts import VERSION_PROMPTS
 from app.middleware.auth import get_current_user
 from app.models.declaracion_uafe import DeclaracionUAFE
 from app.models.system_user import SystemUser
-from app.models.tramite_ia import TramiteArchivo, TramiteCompareciente, TramiteDecision, TramiteIA, TramitePaso
+from app.models.tramite_ia import (
+    ConfiguracionIA, TramiteArchivo, TramiteCompareciente, TramiteDecision, TramiteIA, TramitePaso,
+)
 from app.services.comparecientes import buscar_party
-from app.services.tramite_ia import analizar_tramite, eliminar_archivo_disco, guardar_archivo, resumen_costos
+from app.services.tramite_ia import (
+    analizar_tramite, eliminar_archivo_disco, guardar_archivo, proveedor_activo, resumen_costos,
+)
 from app.utils.access_log import registrar_acceso
 
 router = APIRouter(prefix="/api/tramites-ia", tags=["tramites-ia"])
@@ -38,6 +43,13 @@ class AgregarCompareciente(BaseModel):
 
 class CambiarTipoArchivo(BaseModel):
     tipo: str
+
+
+class CambiarProveedor(BaseModel):
+    proveedor: str
+
+
+NOMBRES_PROVEEDOR = {"openai": "OpenAI", "bedrock": "AWS Bedrock"}
 
 
 class GuardarDecision(BaseModel):
@@ -144,6 +156,53 @@ def listar_tramites(db: Session = Depends(get_db), usuario: SystemUser = Depends
     _verificar_acceso(usuario)
     tramites = db.query(TramiteIA).order_by(TramiteIA.id.desc()).limit(50).all()
     return [_serializar(t, usuario, con_pasos=False) for t in tramites]
+
+
+def _solo_admin(usuario: SystemUser) -> None:
+    if usuario.rol.value != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solo el administrador puede cambiar la IA.")
+
+
+def _configuracion(db: Session) -> dict:
+    def modelo(tarea: str, proveedor: str) -> str | None:
+        try:
+            return modelo_para(tarea, proveedor)
+        except Exception:
+            return None
+
+    cambios = db.query(ConfiguracionIA).order_by(ConfiguracionIA.id.desc()).limit(10).all()
+    return {
+        "proveedor": proveedor_activo(db),
+        "proveedores": [{
+            "id": p,
+            "nombre": NOMBRES_PROVEEDOR[p],
+            "configurado": proveedor_configurado(p),
+            "modelos": {"clasificar": modelo("clasificar", p), "extraer": modelo("extraer", p)},
+        } for p in PROVEEDORES],
+        "historial": [{"proveedor": c.proveedor, "cambiado_por": c.cambiado_por, "cambiado_en": c.cambiado_en}
+                      for c in cambios],
+    }
+
+
+@router.get("/configuracion")
+def ver_configuracion(db: Session = Depends(get_db), usuario: SystemUser = Depends(get_current_user)):
+    _solo_admin(usuario)
+    return _configuracion(db)
+
+
+@router.put("/configuracion")
+def cambiar_proveedor(datos: CambiarProveedor, db: Session = Depends(get_db),
+                      usuario: SystemUser = Depends(get_current_user)):
+    _solo_admin(usuario)
+    proveedor = datos.proveedor.strip().lower()
+    if proveedor not in PROVEEDORES:
+        raise HTTPException(status_code=400, detail="Proveedor de IA no válido.")
+    if not proveedor_configurado(proveedor):
+        raise HTTPException(status_code=400, detail=f"{NOMBRES_PROVEEDOR[proveedor]} no tiene llave configurada en el servidor.")
+    if proveedor != proveedor_activo(db):
+        db.add(ConfiguracionIA(proveedor=proveedor, cambiado_por=usuario.username))
+        db.commit()
+    return _configuracion(db)
 
 
 @router.get("/{tramite_id}")

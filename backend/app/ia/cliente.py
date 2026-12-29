@@ -1,9 +1,10 @@
 """Llamadas a los modelos de IA con salida estructurada.
 
-El proveedor se elige con IA_PROVEEDOR en el .env ("openai" o "bedrock"). Cada proveedor
-tiene sus modelos predeterminados por tarea, que se pueden reemplazar con
-IA_MODELO_CLASIFICAR e IA_MODELO_EXTRAER. La llamada va al proveedor que corresponde
-al nombre del modelo, así el script de evaluación puede comparar modelos de los dos.
+El admin elige el proveedor ("openai" o "bedrock") en la pantalla de trámites con IA; si
+nunca lo eligió, se usa IA_PROVEEDOR del .env. Cada proveedor tiene en el .env su llave y sus
+modelos por tarea (OPENAI_MODELO_* y BEDROCK_MODELO_*). La llamada va
+al proveedor que corresponde al nombre del modelo, así el script de evaluación puede
+comparar modelos de los dos.
 
 El contenido se arma en un formato neutro (el de Bedrock):
     {"text": "..."}  o  {"image": {"format": "jpeg", "source": {"bytes": b"..."}}}
@@ -11,6 +12,7 @@ El contenido se arma en un formato neutro (el de Bedrock):
 import base64
 import copy
 import json
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -18,10 +20,7 @@ from dataclasses import dataclass
 from app.config import settings
 from app.ia.precios import costo_usd
 
-MODELOS_PREDETERMINADOS = {
-    "openai": {"clasificar": "gpt-6-luna", "extraer": "gpt-6.1-terra"},
-    "bedrock": {"clasificar": "us.amazon.nova-2-lite-v1:0", "extraer": "us.amazon.nova-2-lite-v1:0"},
-}
+PROVEEDORES = ("openai", "bedrock")
 
 # Los modelos de OpenAI razonan antes de responder y esos tokens cuentan como salida.
 MARGEN_RAZONAMIENTO = 4000
@@ -41,15 +40,28 @@ class ResultadoIA:
     duracion_ms: int
 
 
-def modelo_para(tarea: str) -> str:
-    """Modelo que se usa para una tarea ("clasificar" o "extraer") según el .env."""
-    explicito = getattr(settings, f"IA_MODELO_{tarea.upper()}", "")
-    if explicito:
-        return explicito
-    proveedor = settings.IA_PROVEEDOR.strip().lower()
-    if proveedor not in MODELOS_PREDETERMINADOS:
-        raise ErrorIA(f"IA_PROVEEDOR='{settings.IA_PROVEEDOR}' no es válido. Use openai o bedrock.")
-    return MODELOS_PREDETERMINADOS[proveedor][tarea]
+def modelo_para(tarea: str, proveedor: str | None = None) -> str:
+    """Modelo que se usa para una tarea ("clasificar" o "extraer").
+
+    El proveedor lo elige el admin en el sistema; si no se indica, se usa IA_PROVEEDOR del .env.
+    """
+    proveedor = (proveedor or settings.IA_PROVEEDOR).strip().lower()
+    if proveedor not in PROVEEDORES:
+        raise ErrorIA(f"El proveedor de IA '{proveedor}' no es válido. Use openai o bedrock.")
+    variable = f"{proveedor.upper()}_MODELO_{tarea.upper()}"
+    modelo = getattr(settings, variable, "").strip()
+    if not modelo:
+        raise ErrorIA(f"Falta {variable} en el .env del servidor.")
+    return modelo
+
+
+def proveedor_configurado(proveedor: str) -> bool:
+    """Si el servidor tiene la llave del proveedor en el .env (sin revelarla)."""
+    if proveedor == "openai":
+        return bool(settings.OPENAI_API_KEY)
+    if proveedor == "bedrock":
+        return bool(os.environ.get("AWS_ACCESS_KEY_ID") and os.environ.get("AWS_SECRET_ACCESS_KEY"))
+    return False
 
 
 def proveedor_de(modelo: str) -> str:
