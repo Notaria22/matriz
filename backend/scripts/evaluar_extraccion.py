@@ -24,7 +24,7 @@ Uso dentro del contenedor del backend:
 
     python scripts/evaluar_extraccion.py --casos /app/uploads/evaluacion --generar-esperado
     python scripts/evaluar_extraccion.py --casos /app/uploads/evaluacion \
-        --modelos gpt-6.1-terra claude-sonnet-5-5 --salida /app/uploads/evaluacion/reporte.json
+        --modelos gpt-6.1-terra claude-sonnet-5-6 --salida /app/uploads/evaluacion/reporte.json
 
 --generar-esperado crea esperado.json con lo que extrae el modelo, para que una persona
 lo corrija a mano. No sobrescribe un esperado.json existente.

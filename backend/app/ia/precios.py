@@ -4,7 +4,9 @@ PRECIOS_POR_MILLON = {
     # Anthropic (diciembre 2026)
     "claude-haiku-5-5": (0.10, 0.50, None),
     "claude-sonnet-5-5": (2.00, 10.00, None),
+    "claude-sonnet-5-6": (2.00, 10.00, None),
     "claude-opus-5-5": (4.00, 20.00, None),
+    "claude-opus-5-6": (4.00, 20.00, None),
     # OpenAI (tarifa estándar, contexto corto, diciembre 2026)
     "gpt-6-luna": (0.10, 0.50, 0.01),
     "gpt-6.1-terra": (1.00, 5.00, 0.05),
