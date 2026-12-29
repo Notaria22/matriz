@@ -4,6 +4,7 @@ import unicodedata
 
 def _normalizar(texto: str) -> str:
     texto = unicodedata.normalize("NFC", texto or "").lower()
+    texto = re.sub(r"[\u00ad\u200b-\u200d\u2060\ufeff]", "", texto)
     texto = re.sub(r"[\u2010-\u2015]", "-", texto)
     texto = re.sub(r"[“”«»]", '"', texto)
     return re.sub(r"\s+", " ", texto).strip()

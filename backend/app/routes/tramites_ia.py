@@ -327,6 +327,9 @@ def analizar(
     if not any(a.estado in ("recibido", "error") for a in tramite.archivos):
         raise HTTPException(status_code=400, detail="No hay archivos pendientes de analizar en este trámite.")
 
+    for archivo in tramite.archivos:
+        if archivo.estado == "error":
+            archivo.estado = "recibido"
     tramite.estado = "procesando"
     registrar_acceso(db, usuario.username, "analizar_ia", "tramites_ia", str(tramite.id), _ip(request))
     db.commit()

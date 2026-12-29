@@ -105,6 +105,8 @@ def _bedrock():
 def _invocar_bedrock(modelo, sistema, contenido, herramienta, descripcion, esquema, max_tokens) -> ResultadoIA:
     from botocore.exceptions import BotoCoreError, ClientError
 
+    # AWS recomienda decodificación codiciosa (topK 1) para que Nova use bien las herramientas.
+    extra = {"inferenceConfig": {"topK": 1}} if "nova" in modelo else {}
     inicio = time.monotonic()
     try:
         respuesta = _bedrock().converse(
@@ -112,6 +114,7 @@ def _invocar_bedrock(modelo, sistema, contenido, herramienta, descripcion, esque
             system=[{"text": sistema}],
             messages=[{"role": "user", "content": contenido}],
             inferenceConfig={"maxTokens": max_tokens, "temperature": 0.00001},
+            additionalModelRequestFields=extra,
             toolConfig={
                 "tools": [{"toolSpec": {
                     "name": herramienta,

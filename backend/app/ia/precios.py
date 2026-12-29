@@ -3,6 +3,7 @@
 PRECIOS_POR_MILLON = {
     # Amazon Bedrock (perfil de inferencia us., con el recargo incluido)
     "amazon.nova-2-lite-v1:0": (0.33, 2.75, None),
+    "amazon.nova-pro-v1:0": (0.80, 3.20, None),
     "anthropic.claude-haiku-5-5": (0.11, 0.55, None),
     "anthropic.claude-sonnet-5-5": (2.20, 11.00, None),
     # OpenAI (tarifa estándar, contexto corto, diciembre 2026)
