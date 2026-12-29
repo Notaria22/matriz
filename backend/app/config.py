@@ -35,10 +35,12 @@ class Settings(BaseSettings):
     OPENAI_MODELO_CLASIFICAR: str = "gpt-6-luna"
     OPENAI_MODELO_EXTRAER: str = "gpt-6.1-terra"
     OPENAI_MODELO_REDACTAR: str = "gpt-6.2-sol"
+    OPENAI_MODELO_REVISAR: str = "gpt-6.2-sol"
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODELO_CLASIFICAR: str = "claude-haiku-5-5"
     ANTHROPIC_MODELO_EXTRAER: str = "claude-sonnet-5-6"
     ANTHROPIC_MODELO_REDACTAR: str = "claude-sonnet-5-6"
+    ANTHROPIC_MODELO_REVISAR: str = "claude-sonnet-5-6"
     IA_MAX_MB: int = 20
     IA_MAX_PAGINAS: int = 60
 

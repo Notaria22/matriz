@@ -39,7 +39,7 @@ class ResultadoIA:
 
 
 def modelo_para(tarea: str, proveedor: str | None = None) -> str:
-    """Modelo que se usa para una tarea ("clasificar", "extraer" o "redactar").
+    """Modelo que se usa para una tarea ("clasificar", "extraer", "redactar" o "revisar").
 
     El proveedor lo elige el admin en el sistema; si no se indica, se usa IA_PROVEEDOR del .env.
     """

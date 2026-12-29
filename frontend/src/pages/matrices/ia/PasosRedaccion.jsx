@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileText, RotateCcw, Sparkles, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileText,
+  RotateCcw,
+  SearchCheck,
+  Send,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
 import { apiFetch } from "../../../config/api";
 import { Button, FormField } from "../../../components/shared";
 import { DatosAbogado, DatosAdministrativos } from "../../../components/documentos";
 import ComparecienteOptions from "../../../components/comparecientes/ComparecienteOptions";
 import { CLAUSULAS, formatoFecha } from "../../../utils/camposIA";
+import { descargarRespuesta } from "../../../utils/descargas";
 import { Tarjeta } from "./componentes";
 
 const INTERVALO = 3000;
@@ -275,7 +286,7 @@ const VistaPrevia = ({ documento, marcadores }) => (
   </div>
 );
 
-export const PasoRedaccion = ({ id, toast, onVolver }) => {
+export const PasoRedaccion = ({ id, toast, onVolver, onSiguiente }) => {
   const { vista, error, cargar } = useRedaccion(id);
   const [reintentando, setReintentando] = useState(false);
   const procesando = vista?.estado_redaccion === "procesando";
@@ -375,9 +386,283 @@ export const PasoRedaccion = ({ id, toast, onVolver }) => {
           >
             Volver a redactar
           </Button>
-          <span className="text-sm text-gray-400">Revisión y documento: próximamente</span>
+          <Button onClick={onSiguiente} disabled={procesando || !v?.ok}>
+            Siguiente: revisión
+          </Button>
         </div>
       </div>
     </>
+  );
+};
+
+const GRAVEDAD = {
+  alta: { texto: "Importante", clase: "bg-red-100 text-red-800" },
+  media: { texto: "Revisar", clase: "bg-amber-100 text-amber-800" },
+  baja: { texto: "Menor", clase: "bg-gray-100 text-gray-700" },
+};
+
+const Observacion = ({ o }) => {
+  const g = GRAVEDAD[o.gravedad] || GRAVEDAD.media;
+  return (
+    <li className="border rounded-lg p-3 space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${g.clase}`}>{g.texto}</span>
+        {o.en_minuta && (
+          <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800">
+            En la minuta del abogado
+          </span>
+        )}
+        {!o.ubicado && (
+          <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+            No se encontró el texto exacto
+          </span>
+        )}
+      </div>
+      <p className="text-sm text-gray-500 italic">«{o.fragmento}»</p>
+      <p className="text-sm text-gray-900">{o.problema}</p>
+      {o.sugerencia && <p className="text-sm text-gray-600">Sugerencia: {o.sugerencia}</p>}
+    </li>
+  );
+};
+
+export const PasoRevision = ({ id, toast, onVolver, onGenerado }) => {
+  const { vista, error, cargar } = useRedaccion(id);
+  const [ocupado, setOcupado] = useState("");
+  const [enterado, setEnterado] = useState(false);
+  const r = vista?.borrador?.revision_ia;
+  const procesando = r?.estado === "procesando";
+
+  useEffect(() => {
+    if (!procesando) return undefined;
+    const t = setInterval(cargar, INTERVALO);
+    return () => clearInterval(t);
+  }, [procesando, cargar]);
+
+  const accion = async (ruta, nombre, porDefecto) => {
+    setOcupado(nombre);
+    try {
+      const res = await apiFetch(`/api/tramites-ia/${id}/${ruta}`, { method: "POST" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(mensaje(d, porDefecto));
+        return false;
+      }
+      return true;
+    } catch {
+      toast.error("Error de conexión.");
+      return false;
+    } finally {
+      setOcupado("");
+    }
+  };
+
+  const revisarDeNuevo = async () => {
+    if (await accion("revisar", "revisar", "No se pudo iniciar la revisión.")) await cargar();
+  };
+  const generar = async () => {
+    if (await accion("generar", "generar", "No se pudo generar el documento.")) {
+      toast.success("Documento generado y enviado a revisión");
+      onGenerado();
+    }
+  };
+
+  if (error) return <Tarjeta titulo="Revisión"><p className="text-red-700">{error}</p></Tarjeta>;
+  if (!vista) return <Tarjeta titulo="Revisión"><p className="text-gray-500">Cargando…</p></Tarjeta>;
+
+  const b = vista.borrador;
+  if (!b?.validacion?.ok) {
+    return (
+      <Tarjeta titulo="Revisión">
+        <p className="text-sm text-gray-600">Primero redacte la matriz sin problemas (paso 5).</p>
+        <div className="mt-4">
+          <Button variant="secondary" onClick={onVolver}>Volver a la redacción</Button>
+        </div>
+      </Tarjeta>
+    );
+  }
+  const observaciones = r?.observaciones || [];
+  const enviado = vista.documento && vista.documento.estado_revision !== "devuelto";
+  const necesitaConfirmar = observaciones.length > 0;
+  const puedeGenerar = ["ok", "error"].includes(r?.estado) && !enviado && (!necesitaConfirmar || enterado);
+
+  return (
+    <>
+      <Tarjeta
+        titulo="Revisión automática"
+        descripcion="Otra llamada a la IA lee la matriz con los datos reales y señala lo que conviene revisar."
+      >
+        {procesando && (
+          <div className="flex items-center gap-3 text-gray-600">
+            <div className="w-6 h-6 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
+            La IA está revisando la matriz. Suele tardar menos de un minuto.
+          </div>
+        )}
+        {!r && (
+          <p className="text-sm text-gray-600">
+            Este borrador se redactó antes de que existiera la revisión automática. Pulse «Revisar de nuevo».
+          </p>
+        )}
+        {r?.estado === "error" && (
+          <p className="text-sm text-red-700">
+            No se pudo hacer la revisión automática: {r.error} Puede intentarlo de nuevo o generar el documento
+            igual; el revisor humano lo revisará de todas formas.
+          </p>
+        )}
+        {r?.estado === "ok" && (
+          <div className="space-y-4">
+            <p className="text-xs text-gray-500">
+              {r.modelo} · {formatoFecha(r.revisado_en)}
+            </p>
+            {observaciones.length === 0 ? (
+              <p className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg p-3 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4" /> {r.resumen || "La IA no encontró nada que revisar."}
+              </p>
+            ) : (
+              <>
+                {r.resumen && <p className="text-sm text-gray-700">{r.resumen}</p>}
+                <ul className="space-y-2">
+                  {observaciones.map((o, i) => (
+                    <Observacion key={i} o={o} />
+                  ))}
+                </ul>
+                <p className="text-sm text-gray-600">
+                  Para corregir, cambie el dato donde nace (el registro del compareciente o los datos del paso 4) y
+                  vuelva a redactar. Lo que está en la minuta del abogado se transcribe tal cual.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </Tarjeta>
+
+      {enviado && (
+        <Tarjeta titulo="Documento ya generado">
+          <p className="text-sm text-gray-600">
+            Esta matriz ya se envió a revisión ({vista.documento.codigo}). Véala en el paso 7.
+          </p>
+        </Tarjeta>
+      )}
+
+      <div className="flex flex-wrap justify-between items-center gap-3 bg-white rounded-lg shadow-md px-6 py-4">
+        <Button variant="secondary" onClick={onVolver} disabled={Boolean(ocupado)}>
+          Volver a la redacción (paso 5)
+        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          {necesitaConfirmar && !enviado && (
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={enterado} onChange={(e) => setEnterado(e.target.checked)} />
+              Revisé las observaciones
+            </label>
+          )}
+          <Button
+            variant="secondary"
+            onClick={revisarDeNuevo}
+            loading={ocupado === "revisar"}
+            disabled={procesando || enviado || Boolean(ocupado)}
+            icon={<SearchCheck className="w-4 h-4" />}
+          >
+            Revisar de nuevo
+          </Button>
+          <Button
+            onClick={generar}
+            loading={ocupado === "generar"}
+            disabled={!puedeGenerar || Boolean(ocupado)}
+            icon={<Send className="w-4 h-4" />}
+          >
+            Generar y enviar a revisión
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+};
+
+const ESTADOS_DOCUMENTO = {
+  en_revision: {
+    texto: "En revisión",
+    clase: "bg-blue-100 text-blue-800",
+    detalle: "Un revisor tiene que aprobarla antes de que pueda descargarla.",
+  },
+  aprobado: { texto: "Aprobado", clase: "bg-green-100 text-green-800", detalle: "Ya puede descargarla e imprimirla." },
+  devuelto: {
+    texto: "Devuelto",
+    clase: "bg-amber-100 text-amber-800",
+    detalle: "El revisor la devolvió. Corrija los datos, vuelva a redactar y genere otra vez.",
+  },
+};
+
+export const PasoDocumento = ({ id, toast, onIrA }) => {
+  const { vista, error, cargar } = useRedaccion(id);
+  const [bajando, setBajando] = useState(false);
+  const d = vista?.documento;
+
+  useEffect(() => {
+    if (d?.estado_revision !== "en_revision") return undefined;
+    const t = setInterval(cargar, INTERVALO * 5);
+    return () => clearInterval(t);
+  }, [d?.estado_revision, cargar]);
+
+  const descargar = async () => {
+    setBajando(true);
+    try {
+      const res = await apiFetch(`/api/documents/download/${d.id}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(mensaje(data, "No se pudo descargar el documento."));
+        return;
+      }
+      await descargarRespuesta(res, `${d.codigo}.docx`);
+    } catch {
+      toast.error("Error de conexión.");
+    } finally {
+      setBajando(false);
+    }
+  };
+
+  if (error) return <Tarjeta titulo="Documento"><p className="text-red-700">{error}</p></Tarjeta>;
+  if (!vista) return <Tarjeta titulo="Documento"><p className="text-gray-500">Cargando…</p></Tarjeta>;
+  if (!d) {
+    return (
+      <Tarjeta titulo="Documento">
+        <p className="text-sm text-gray-600">Todavía no se generó el documento. Hágalo desde la revisión (paso 6).</p>
+        <div className="mt-4">
+          <Button variant="secondary" onClick={() => onIrA(6)}>Ir a la revisión</Button>
+        </div>
+      </Tarjeta>
+    );
+  }
+  const e = ESTADOS_DOCUMENTO[d.estado_revision] || ESTADOS_DOCUMENTO.en_revision;
+  return (
+    <Tarjeta titulo={`Matriz ${d.codigo}`} descripcion={`Generada el ${formatoFecha(d.generado_en)}`}>
+      <div className="space-y-4">
+        <div className="flex items-center gap-3">
+          <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${e.clase}`}>{e.texto}</span>
+          <span className="text-sm text-gray-600">{e.detalle}</span>
+        </div>
+        {d.estado_revision === "devuelto" && d.observaciones_revision && (
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <strong>Observaciones del revisor:</strong> {d.observaciones_revision}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          {d.estado_revision === "aprobado" && (
+            <Button onClick={descargar} loading={bajando} icon={<Download className="w-4 h-4" />}>
+              Descargar DOCX
+            </Button>
+          )}
+          {d.estado_revision === "devuelto" && (
+            <Button variant="secondary" onClick={() => onIrA(4)} icon={<RotateCcw className="w-4 h-4" />}>
+              Corregir datos (paso 4)
+            </Button>
+          )}
+          {d.estado_revision === "en_revision" && (
+            <Button variant="secondary" onClick={cargar} icon={<RotateCcw className="w-4 h-4" />}>
+              Actualizar estado
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-gray-500">También aparece en el Archivo, con el resto de matrices.</p>
+      </div>
+    </Tarjeta>
   );
 };

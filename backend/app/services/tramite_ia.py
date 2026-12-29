@@ -1,4 +1,5 @@
 import logging
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -183,6 +184,19 @@ def _limpiar_texto(texto: str) -> str:
     return "\n\n".join(p for p in parrafos if p)
 
 
+def _unir_paginas(paginas: list[str]) -> str:
+    """Une las páginas sin cortar un párrafo que sigue en la página siguiente."""
+    texto = ""
+    for pagina in (p.strip() for p in paginas):
+        if not pagina:
+            continue
+        if texto and not re.search(r"[.:;]\s*$", texto):
+            texto += "\n" + pagina
+        else:
+            texto += ("\n\n" if texto else "") + pagina
+    return texto
+
+
 def texto_minuta(db: Session, tramite: TramiteIA, usuario: str, proveedor: str) -> str:
     """Texto de la minuta: el del PDF si lo tiene; si es escaneada, la IA la transcribe una vez."""
     archivo = archivo_minuta(tramite)
@@ -190,7 +204,7 @@ def texto_minuta(db: Session, tramite: TramiteIA, usuario: str, proveedor: str) 
         raise ErrorIA("El trámite no tiene minuta.")
     pdf = leer_pdf(Path(archivo.ruta).read_bytes())
     if pdf.tiene_texto:
-        return _limpiar_texto("\n\n".join(pdf.paginas))
+        return _limpiar_texto(_unir_paginas(pdf.paginas))
     previas = [p for p in tramite.pasos if p.archivo_id == archivo.id and p.paso == "transcripcion" and p.estado == "ok"]
     if previas:
         return previas[-1].salida["texto"]
@@ -234,7 +248,7 @@ def redactar_tramite(tramite_id: int, usuario: str) -> None:
     """Se ejecuta en segundo plano: arma el contexto, pide la redacción y la valida."""
     from datetime import datetime, timezone
 
-    from app.ia import redaccion
+    from app.ia import redaccion, revisor
     from app.ia.plantilla import cargar
 
     db = SessionLocal()
@@ -266,6 +280,10 @@ def redactar_tramite(tramite_id: int, usuario: str) -> None:
             "ajustes": {c.clave: c.ajustes for c in contexto.comparecientes if c.ajustes},
             "notas": llamada.datos.get("notas") or "",
             "validacion": validacion,
+            "minuta": minuta,
+            "referencia": revisor.referencia(contexto),
+            # Si la redacción no pasó la validación hay que volver a redactar: no se revisa.
+            "revision_ia": {"estado": "procesando" if validacion["ok"] else "omitida"},
         }
         tramite.estado_redaccion = "lista" if validacion["ok"] else "con_observaciones"
         db.commit()
@@ -281,5 +299,54 @@ def redactar_tramite(tramite_id: int, usuario: str) -> None:
         if tramite is not None:
             tramite.estado_redaccion = "error"
         db.commit()
+        return
+    finally:
+        db.close()
+    if validacion["ok"]:
+        revisar_borrador(tramite_id, usuario)
+
+
+def revisar_borrador(tramite_id: int, usuario: str) -> None:
+    """Paso 6, en segundo plano: la IA revisa la matriz ya armada y deja sus observaciones."""
+    from datetime import datetime, timezone
+
+    from app.ia import revisor
+
+    db = SessionLocal()
+    try:
+        tramite = db.get(TramiteIA, tramite_id)
+        if tramite is None or not tramite.borrador:
+            return
+        borrador = tramite.borrador
+        try:
+            texto = revisor.documento_lleno(borrador["documento"], borrador["marcadores"])
+            llamada = revisor.revisar(texto, borrador.get("referencia") or [],
+                                      modelo_para("revisar", proveedor_activo(db)))
+            _registrar_paso(db, tramite.id, None, "revision_ia", llamada, usuario)
+            resultado = {
+                "estado": "ok",
+                "modelo": llamada.modelo,
+                "revisado_en": datetime.now(timezone.utc).isoformat(),
+                "resumen": (llamada.datos.get("resumen") or "").strip(),
+                "observaciones": revisor.ubicar(llamada.datos.get("observaciones") or [], texto,
+                                                borrador.get("minuta") or ""),
+            }
+        except ErrorIA as e:
+            db.add(TramitePaso(tramite_id=tramite.id, paso="revision_ia", estado="error",
+                               version_prompt=VERSION_PROMPTS, error=str(e), ejecutado_por=usuario))
+            resultado = {"estado": "error", "error": str(e)}
+        db.refresh(tramite)
+        # El borrador pudo cambiar mientras se revisaba (otra redacción): solo se guarda si es el mismo.
+        if tramite.borrador and tramite.borrador.get("creado_en") == borrador.get("creado_en"):
+            tramite.borrador = {**tramite.borrador, "revision_ia": resultado}
+        db.commit()
+    except Exception:
+        logger.exception("Error inesperado revisando el trámite %s", tramite_id)
+        db.rollback()
+        tramite = db.get(TramiteIA, tramite_id)
+        if tramite is not None and tramite.borrador:
+            tramite.borrador = {**tramite.borrador, "revision_ia": {
+                "estado": "error", "error": "Error inesperado al revisar. Intente de nuevo."}}
+            db.commit()
     finally:
         db.close()

@@ -33,7 +33,7 @@ import {
   nombreCampo,
 } from "../../../utils/camposIA";
 import { Navegacion, Tarjeta } from "./componentes";
-import { PasoConocimiento, PasoRedaccion } from "./PasosRedaccion";
+import { PasoConocimiento, PasoDocumento, PasoRedaccion, PasoRevision } from "./PasosRedaccion";
 
 const INTERVALO_ACTUALIZACION = 3000;
 const PENDIENTES = ["recibido", "error"];
@@ -57,7 +57,7 @@ const claseInput = (error) =>
   }`;
 
 const pasoInicial = (t) => {
-  if (t.estado === "verificado") return t.estado_redaccion ? 5 : 4;
+  if (t.estado === "verificado") return t.documento_generado ? 7 : t.estado_redaccion ? 5 : 4;
   if (t.estado === "procesando" || t.estado === "con_errores") return 2;
   const pendientes = t.archivos.some((a) => PENDIENTES.includes(a.estado));
   if (t.estado === "analizado" && t.archivos.length && !pendientes) return 3;
@@ -70,7 +70,6 @@ const Indicador = ({ actual }) => (
       const numero = i + 1;
       const hecho = numero < actual;
       const activo = numero === actual;
-      const futuro = numero > 5;
       return (
         <li key={nombre} className="flex items-center">
           <div className="flex items-center gap-2">
@@ -86,10 +85,9 @@ const Indicador = ({ actual }) => (
               {hecho ? <Check className="w-4 h-4" /> : numero}
             </span>
             <span
-              className={`text-sm ${activo ? "font-semibold text-gray-900" : futuro ? "text-gray-400" : "text-gray-600"}`}
+              className={`text-sm ${activo ? "font-semibold text-gray-900" : "text-gray-600"}`}
             >
               {nombre}
-              {futuro && <span className="block text-[10px] leading-none">Próximamente</span>}
             </span>
           </div>
           {numero < PASOS.length && <ChevronRight className="w-4 h-4 text-gray-300 mx-2" />}
@@ -980,7 +978,28 @@ const TramiteIAPage = () => {
         />
       )}
 
-      {paso === 5 && <PasoRedaccion id={id} toast={toastRef.current} onVolver={() => setPaso(4)} />}
+      {paso === 5 && (
+        <PasoRedaccion
+          id={id}
+          toast={toastRef.current}
+          onVolver={() => setPaso(4)}
+          onSiguiente={() => setPaso(6)}
+        />
+      )}
+
+      {paso === 6 && (
+        <PasoRevision
+          id={id}
+          toast={toastRef.current}
+          onVolver={() => setPaso(5)}
+          onGenerado={() => {
+            cargar();
+            setPaso(7);
+          }}
+        />
+      )}
+
+      {paso === 7 && <PasoDocumento id={id} toast={toastRef.current} onIrA={setPaso} />}
     </div>
   );
 };

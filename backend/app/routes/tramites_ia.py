@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
@@ -9,20 +10,24 @@ from app.database import get_db
 from app.ia.cliente import PROVEEDORES, modelo_para, proveedor_configurado
 from app.ia import redaccion
 from app.ia.consolidador import consolidar
+from app.ia.documento_docx import ErrorDocumento, generar_docx
 from app.ia.plantilla import cargar as cargar_plantilla
 from app.ia.esquemas import TIPOS_DOCUMENTO
 from app.ia.pdf import ErrorPDF
 from app.ia.prompts import VERSION_PROMPTS
 from app.middleware.auth import get_current_user
 from app.models.declaracion_uafe import DeclaracionUAFE
+from app.models.document import Document
 from app.models.system_user import SystemUser
 from app.models.tramite_ia import (
     ConfiguracionIA, TramiteArchivo, TramiteCompareciente, TramiteDecision, TramiteIA, TramitePaso,
 )
+from app.services.archivo import codigo_protocolo, texto_de_busqueda
 from app.services.comparecientes import buscar_party
+from app.services.revision import APROBADO, EN_REVISION
 from app.services.tramite_ia import (
     PLANTILLA_POR_TRAMITE, analizar_tramite, archivo_minuta, eliminar_archivo_disco, guardar_archivo,
-    prellenar_datos, proveedor_activo, redactar_tramite, resumen_costos, ultima_verificacion,
+    prellenar_datos, proveedor_activo, redactar_tramite, resumen_costos, revisar_borrador, ultima_verificacion,
 )
 from app.utils.access_log import registrar_acceso
 
@@ -96,6 +101,7 @@ def _serializar(tramite: TramiteIA, usuario: SystemUser, con_pasos: bool = True)
         "created_at": tramite.created_at,
         "verificado_en": tramite.verificado_en,
         "estado_redaccion": tramite.estado_redaccion,
+        "documento_generado": bool(tramite.borrador and tramite.borrador.get("documento_generado")),
         "archivos": [{
             "id": a.id,
             "nombre": a.nombre_original,
@@ -182,7 +188,7 @@ def _configuracion(db: Session) -> dict:
             "nombre": NOMBRES_PROVEEDOR[p],
             "configurado": proveedor_configurado(p),
             "modelos": {"clasificar": modelo("clasificar", p), "extraer": modelo("extraer", p),
-                        "redactar": modelo("redactar", p)},
+                        "redactar": modelo("redactar", p), "revisar": modelo("revisar", p)},
         } for p in PROVEEDORES],
         "historial": [{"proveedor": c.proveedor, "cambiado_por": c.cambiado_por, "cambiado_en": c.cambiado_en}
                       for c in cambios],
@@ -561,6 +567,7 @@ def reabrir_verificacion(
         raise HTTPException(status_code=400, detail="El trámite no está verificado.")
     if tramite.estado_redaccion == "procesando":
         raise HTTPException(status_code=409, detail="Se está redactando la matriz. Espere a que termine.")
+    _bloquear_si_enviado(db, tramite)
     tramite.estado = "analizado"
     tramite.verificado_por = None
     tramite.verificado_en = None
@@ -590,13 +597,26 @@ def _redaccion_editable(tramite: TramiteIA) -> None:
         raise HTTPException(status_code=409, detail="Se está redactando la matriz. Espere a que termine.")
 
 
+def _documento_generado(db: Session, tramite: TramiteIA) -> Optional[Document]:
+    generado = (tramite.borrador or {}).get("documento_generado")
+    return db.get(Document, generado["id"]) if generado else None
+
+
+def _bloquear_si_enviado(db: Session, tramite: TramiteIA) -> None:
+    """Con la matriz en revisión o aprobada ya no se cambian los datos ni se vuelve a redactar."""
+    documento = _documento_generado(db, tramite)
+    if documento is not None and documento.estado_revision in (EN_REVISION, APROBADO):
+        raise HTTPException(status_code=409, detail="La matriz ya se envió a revisión. Solo se puede cambiar "
+                                                    "si el revisor la devuelve.")
+
+
 def _contexto(tramite: TramiteIA, datos: dict):
     """Contexto para mostrar condiciones y faltantes; la minuta real se lee al redactar."""
     minuta = "(minuta)" if archivo_minuta(tramite) else None
     return redaccion.construir_contexto(tramite, datos, ultima_verificacion(tramite), minuta)
 
 
-def _vista_redaccion(tramite: TramiteIA, usuario: SystemUser) -> dict:
+def _vista_redaccion(tramite: TramiteIA, usuario: SystemUser, db: Session) -> dict:
     plantilla = cargar_plantilla(PLANTILLA_POR_TRAMITE[tramite.tipo_tramite])
     datos = tramite.datos_protocolo or prellenar_datos(tramite, usuario.iniciales)
     condiciones, falta = [], []
@@ -631,6 +651,21 @@ def _vista_redaccion(tramite: TramiteIA, usuario: SystemUser) -> dict:
         "estado_redaccion": tramite.estado_redaccion,
         "borrador": tramite.borrador,
         "error": errores[-1].error if errores and tramite.estado_redaccion == "error" else None,
+        "documento": _info_documento(db, tramite),
+    }
+
+
+def _info_documento(db: Session, tramite: TramiteIA) -> Optional[dict]:
+    documento = _documento_generado(db, tramite)
+    if documento is None:
+        return None
+    return {
+        "id": documento.id,
+        "codigo": documento.codigo,
+        "generado_en": documento.created_at,
+        "estado_revision": documento.estado_revision,
+        "observaciones_revision": documento.observaciones_revision,
+        "revisado_en": documento.revisado_en,
     }
 
 
@@ -702,7 +737,7 @@ def ver_redaccion(tramite_id: int, db: Session = Depends(get_db), usuario: Syste
     tramite = _obtener(db, tramite_id)
     if tramite.estado != "verificado":
         raise HTTPException(status_code=409, detail="Primero complete la verificación (paso 3).")
-    return _vista_redaccion(tramite, usuario)
+    return _vista_redaccion(tramite, usuario, db)
 
 
 @router.put("/{tramite_id}/datos-protocolo")
@@ -711,6 +746,7 @@ def guardar_datos_protocolo(tramite_id: int, cuerpo: GuardarDatosProtocolo, db: 
     _verificar_acceso(usuario)
     tramite = _obtener(db, tramite_id)
     _redaccion_editable(tramite)
+    _bloquear_si_enviado(db, tramite)
     nuevos = _validar_datos_protocolo(cuerpo.datos, tramite)
     try:
         _contexto(tramite, nuevos)
@@ -723,7 +759,7 @@ def guardar_datos_protocolo(tramite_id: int, cuerpo: GuardarDatosProtocolo, db: 
         tramite.estado_redaccion = None
         db.commit()
         db.refresh(tramite)
-    return _vista_redaccion(tramite, usuario)
+    return _vista_redaccion(tramite, usuario, db)
 
 
 @router.post("/{tramite_id}/redactar", status_code=status.HTTP_202_ACCEPTED)
@@ -732,6 +768,7 @@ def redactar(tramite_id: int, background_tasks: BackgroundTasks, request: Reques
     _verificar_acceso(usuario)
     tramite = _obtener(db, tramite_id)
     _redaccion_editable(tramite)
+    _bloquear_si_enviado(db, tramite)
     if not tramite.datos_protocolo:
         raise HTTPException(status_code=400, detail="Guarde primero los datos del protocolo.")
     plantilla = cargar_plantilla(PLANTILLA_POR_TRAMITE[tramite.tipo_tramite])
@@ -746,3 +783,89 @@ def redactar(tramite_id: int, background_tasks: BackgroundTasks, request: Reques
     db.commit()
     background_tasks.add_task(redactar_tramite, tramite.id, usuario.username)
     return {"estado_redaccion": "procesando"}
+
+
+# --- Pasos 6 y 7: revisión automática y documento ------------------------------------------
+
+def _borrador_listo(tramite: TramiteIA) -> dict:
+    if tramite.estado != "verificado" or not tramite.borrador:
+        raise HTTPException(status_code=409, detail="Primero redacte la matriz (paso 5).")
+    if tramite.estado_redaccion == "procesando":
+        raise HTTPException(status_code=409, detail="Se está redactando la matriz. Espere a que termine.")
+    if not tramite.borrador["validacion"]["ok"]:
+        raise HTTPException(status_code=409, detail="La redacción tiene problemas. Vuelva a redactar (paso 5).")
+    if (tramite.borrador.get("revision_ia") or {}).get("estado") == "procesando":
+        raise HTTPException(status_code=409, detail="La IA está revisando la matriz. Espere a que termine.")
+    return tramite.borrador
+
+
+@router.post("/{tramite_id}/revisar", status_code=status.HTTP_202_ACCEPTED)
+def revisar(tramite_id: int, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db),
+            usuario: SystemUser = Depends(get_current_user)):
+    """Vuelve a pedir la revisión automática del borrador actual (por ejemplo, si falló)."""
+    _verificar_acceso(usuario)
+    tramite = _obtener(db, tramite_id)
+    borrador = _borrador_listo(tramite)
+    _bloquear_si_enviado(db, tramite)
+    tramite.borrador = {**borrador, "revision_ia": {"estado": "procesando"}}
+    registrar_acceso(db, usuario.username, "revisar_ia", "tramites_ia", str(tramite.id), _ip(request))
+    db.commit()
+    background_tasks.add_task(revisar_borrador, tramite.id, usuario.username)
+    return {"estado": "procesando"}
+
+
+@router.post("/{tramite_id}/generar")
+def generar_documento(tramite_id: int, request: Request, db: Session = Depends(get_db),
+                      usuario: SystemUser = Depends(get_current_user)):
+    """Arma el DOCX con el formato de la notaría y lo envía a la cola del revisor."""
+    _verificar_acceso(usuario)
+    tramite = _obtener(db, tramite_id)
+    borrador = _borrador_listo(tramite)
+    if (borrador.get("revision_ia") or {}).get("estado") not in ("ok", "error"):
+        raise HTTPException(status_code=409, detail="Espere la revisión automática (paso 6).")
+    _bloquear_si_enviado(db, tramite)
+
+    dp = tramite.datos_protocolo
+    try:
+        ruta = generar_docx(borrador["documento"], borrador["marcadores"], dp["numeroProtocolo"])
+    except ErrorDocumento as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    marcadores = borrador["marcadores"]
+    comparecientes = [{
+        "rol": c["rol"],
+        "nombreCompleto": c["nombre"],
+        "cedula": marcadores.get(f"c{c['numero']}.cedula", ""),
+    } for c in borrador.get("referencia") or []]
+    vendedores = [c for c in comparecientes if c["rol"] == "vendedor"]
+    compradores = [c for c in comparecientes if c["rol"] == "comprador"]
+    contenido = {"origen": "ia", "tramite_ia": tramite.id, "modelo": borrador["modelo"],
+                 "version_plantilla": borrador["version_plantilla"], "datos_protocolo": dp,
+                 "comparecientes": comparecientes}
+    documento = Document(
+        document_type="compraventa",
+        protocol_number=dp["numeroProtocolo"],
+        codigo=codigo_protocolo(dp["numeroProtocolo"]),
+        amount=Decimal(dp["cuantia"]),
+        generated_by=usuario.id,
+        notario=dp["notario"]["nombre"],
+        accion_personal=dp["notario"].get("accionPersonal") or None,
+        matrizador=dp["matrizador"],
+        parties_data={
+            "parte1": [c["cedula"] for c in vendedores],
+            "parte2": [c["cedula"] for c in compradores],
+            "nombres1": [c["nombreCompleto"] for c in vendedores],
+            "nombres2": [c["nombreCompleto"] for c in compradores],
+        },
+        file_path=ruta,
+        contenido=contenido,
+        texto_busqueda=texto_de_busqueda(contenido),
+    )
+    db.add(documento)
+    db.flush()
+    tramite.borrador = {**borrador, "documento_generado": {
+        "id": documento.id, "generado_en": datetime.now(timezone.utc).isoformat(), "generado_por": usuario.username}}
+    registrar_acceso(db, usuario.username, "generar_ia", "documents", str(documento.id), _ip(request))
+    db.commit()
+    db.refresh(tramite)
+    return _vista_redaccion(tramite, usuario, db)
