@@ -10,7 +10,6 @@ import { SeccionFormularioRedactar } from "../../../components/minutas";
 import { useToast } from "../../../hooks/useToast";
 import { apiFetch } from "../../../config/api";
 import API_CONFIG from "../../../config/api";
-import { descargarRespuesta } from "../../../utils/descargas";
 
 const FormularioPromesa = () => {
   const toast = useToast();
@@ -1070,8 +1069,8 @@ const FormularioPromesa = () => {
         body: JSON.stringify(payload),
       });
       if (response.ok) {
-        await descargarRespuesta(response, "promesa_compraventa.docx");
-        toast.success("Promesa generada exitosamente");
+        const data = await response.json();
+        toast.success(`Promesa ${data.codigo} enviada a revisión. Podrá descargarla desde el Archivo cuando la aprueben.`, 8000);
       } else {
         const data = await response.json();
         toast.error(data.detail || "Error al generar promesa");

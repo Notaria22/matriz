@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app import models as _models  # noqa: F401  (registra todos los modelos)
-from app.routes import auth, users, parties, documents, minutes, companies, templates, registration, uafe, declaraciones, riesgo, tramites_ia
+from app.routes import auth, users, parties, documents, minutes, companies, templates, registration, uafe, declaraciones, riesgo, tramites_ia, revision
 
 # Las tablas se crean y actualizan con Alembic (alembic upgrade head),
 # ya no con create_all.
@@ -46,6 +46,7 @@ app.include_router(uafe.router)
 app.include_router(declaraciones.router)
 app.include_router(riesgo.router)
 app.include_router(tramites_ia.router)
+app.include_router(revision.router)
 
 @app.get("/")
 def root():

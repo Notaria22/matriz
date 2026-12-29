@@ -10,7 +10,6 @@ import { FileText, ArrowLeft } from "lucide-react";
 import { useToast } from "../../../hooks/useToast";
 import { apiFetch } from "../../../config/api";
 import API_CONFIG from "../../../config/api";
-import { descargarRespuesta } from "../../../utils/descargas";
 import { TIPOS_PODER } from "./SeleccionTipoPoderPage";
 
 const TIPOS_COMPARECENCIA = [
@@ -321,8 +320,8 @@ const FormularioPoder = () => {
       });
 
       if (response.ok) {
-        await descargarRespuesta(response, "poder.docx");
-        toast.success("Poder generado exitosamente");
+        const data = await response.json();
+        toast.success(`Poder ${data.codigo} enviado a revisión. Podrá descargarlo desde el Archivo cuando lo aprueben.`, 8000);
       } else {
         const data = await response.json();
         toast.error(data.detail || "Error al generar el poder");

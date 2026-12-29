@@ -10,7 +10,6 @@ import { SeccionFormularioRedactar } from "../../../components/minutas";
 import { useToast } from "../../../hooks/useToast";
 import { apiFetch } from "../../../config/api";
 import API_CONFIG from "../../../config/api";
-import { descargarRespuesta } from "../../../utils/descargas";
 
 const AclaratoriaHistoriaItem = ({
   aclaratoria,
@@ -1831,8 +1830,8 @@ const FormularioCompraventa = () => {
       });
 
       if (response.ok) {
-        await descargarRespuesta(response, "minuta.docx");
-        toast.success("Minuta generada exitosamente");
+        const data = await response.json();
+        toast.success(`Minuta ${data.codigo} enviada a revisión. Podrá descargarla desde el Archivo cuando la aprueben.`, 8000);
       } else {
         let data = null;
         try {

@@ -139,6 +139,7 @@ class GenerateMatrizResponse(BaseModel):
     protocol_number: str
     codigo: str
     download_url: str
+    estado_revision: str = "en_revision"
 
 
 class ProtocoloResultado(BaseModel):
@@ -150,6 +151,8 @@ class ProtocoloResultado(BaseModel):
     amount: Optional[float] = None
     parties_data: Optional[Dict[str, Any]] = None
     created_at: datetime
+    estado_revision: str = "aprobado"
+    observaciones_revision: Optional[str] = None
 
     class Config:
         from_attributes = True

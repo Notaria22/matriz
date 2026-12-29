@@ -9,6 +9,7 @@ import {
   LogOut,
   Link2,
   ShieldAlert,
+  ClipboardCheck,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 
@@ -46,6 +47,12 @@ const Sidebar = () => {
       path: "/archivo",
       icon: Archive,
       roles: ["admin", "notaria", "lexdata"],
+    },
+    {
+      name: "Revisión",
+      path: "/revision",
+      icon: ClipboardCheck,
+      roles: ["admin", "revisor"],
     },
     {
       name: "Registro de Clientes",

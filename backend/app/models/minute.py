@@ -23,7 +23,12 @@ class Minute(Base):
     file_path = Column(String(500), nullable=True)
     texto_busqueda = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("system_users.id"), nullable=False, index=True)
+    # Revisión por otra persona antes de poder descargarlo (los anteriores al cambio quedan aprobados)
+    estado_revision = Column(String(20), nullable=False, default="en_revision", server_default="aprobado", index=True)
+    revisado_por = Column(Integer, ForeignKey("system_users.id", ondelete="SET NULL"), nullable=True)
+    revisado_en = Column(DateTime(timezone=True), nullable=True)
+    observaciones_revision = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
-    creator = relationship("SystemUser", back_populates="minutes")
+    creator = relationship("SystemUser", back_populates="minutes", foreign_keys=[created_by])

@@ -7,7 +7,7 @@ class SystemUserCreate(BaseModel):
     nombre: str = Field(..., min_length=3, max_length=100, description="Nombre completo")
     username: str = Field(..., min_length=3, max_length=100, description="Nombre de usuario único")
     password: str = Field(..., min_length=6, description="Contraseña (mínimo 6 caracteres)")
-    rol: str = Field(..., pattern="^(admin|notaria|lexdata|colaborador)$", description="Rol del usuario")
+    rol: str = Field(..., pattern="^(admin|notaria|lexdata|colaborador|revisor)$", description="Rol del usuario")
     iniciales: Optional[str] = Field(None, max_length=10, description="Iniciales del usuario")  # 🔥 NUEVO
     
     @field_validator('username')
@@ -21,7 +21,7 @@ class SystemUserCreate(BaseModel):
 class SystemUserUpdate(BaseModel):
     nombre: Optional[str] = Field(None, min_length=3, max_length=100)
     password: Optional[str] = Field(None, min_length=6)
-    rol: Optional[str] = Field(None, pattern="^(admin|notaria|lexdata|colaborador)$")
+    rol: Optional[str] = Field(None, pattern="^(admin|notaria|lexdata|colaborador|revisor)$")
     iniciales: Optional[str] = Field(None, max_length=10)  # 🔥 NUEVO
     activo: Optional[bool] = None
 

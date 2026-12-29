@@ -29,6 +29,11 @@ const ProtectedRoute = ({ children, allowedRoles = [] }) => {
     return <Navigate to="/registro" replace />;
   }
 
+  // El revisor solo usa la revisión de documentos
+  if (user?.rol === "revisor" && !allowedRoles.includes("revisor")) {
+    return <Navigate to="/revision" replace />;
+  }
+
   // Verificar roles si se especificaron
   if (allowedRoles.length > 0 && !allowedRoles.includes(user?.rol)) {
     return (

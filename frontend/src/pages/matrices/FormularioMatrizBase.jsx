@@ -15,7 +15,6 @@ import { FileText, Download } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
 import { apiFetch } from "../../config/api";
 import API_CONFIG from "../../config/api";
-import { descargarRespuesta } from "../../utils/descargas";
 
 const FormularioMatrizBase = ({
   titulo,
@@ -249,9 +248,10 @@ const FormularioMatrizBase = ({
 
       if (response.ok) {
         const data = await response.json();
-        const downloadResponse = await apiFetch(data.download_url);
-        await descargarRespuesta(downloadResponse, `${data.codigo}.docx`);
-        toast.success(`Protocolo ${data.codigo} generado`);
+        toast.success(
+          `Protocolo ${data.codigo} enviado a revisión. Podrá descargarlo desde el Archivo cuando lo aprueben.`,
+          8000,
+        );
       } else {
         const data = await response.json();
         toast.error(data.detail || "Error al generar matriz");

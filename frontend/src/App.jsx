@@ -26,6 +26,7 @@ import RegistroClientePage from "./pages/registro/RegistroClientePage";
 import GestionTokensPage from "./pages/registro/GestionTokensPage";
 import FormularioDeLinkPage from "./pages/registro/FormularioDeLinkPage";
 import ListasRiesgoPage from "./pages/ListasRiesgoPage";
+import RevisionPage from "./pages/RevisionPage";
 
 const TODOS_LOS_ROLES = ["admin", "notaria", "lexdata", "colaborador"];
 
@@ -152,6 +153,16 @@ function App() {
             <ProtectedRoute allowedRoles={["admin"]}>
               <MainLayout>
                 <ListasRiesgoPage />
+              </MainLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/revision"
+          element={
+            <ProtectedRoute allowedRoles={["admin", "revisor"]}>
+              <MainLayout>
+                <RevisionPage />
               </MainLayout>
             </ProtectedRoute>
           }

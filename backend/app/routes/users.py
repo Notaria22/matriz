@@ -36,10 +36,10 @@ def create_system_user(
         )
     
     # Validar que el rol sea válido
-    if user_data.rol not in ['admin', 'notaria', 'lexdata', 'colaborador']:
+    if user_data.rol not in ['admin', 'notaria', 'lexdata', 'colaborador', 'revisor']:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Rol inválido. Debe ser: admin, notaria, lexdata o colaborador"
+            detail="Rol inválido. Debe ser: admin, notaria, lexdata, colaborador o revisor"
         )
     
     # Verificar si el username ya existe
@@ -135,7 +135,7 @@ def update_system_user(
     
     if user_data.rol is not None:
         # Validar que el rol sea válido
-        valid_roles = ['admin', 'notaria', 'lexdata', 'colaborador']
+        valid_roles = ['admin', 'notaria', 'lexdata', 'colaborador', 'revisor']
         if user_data.rol not in valid_roles:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

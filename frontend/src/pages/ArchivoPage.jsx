@@ -285,6 +285,35 @@ const Borradores = ({ tipoDocumento, tipos }) => {
   );
 };
 
+const ESTADOS_REVISION = {
+  en_revision: { texto: "En revisión", clase: "bg-blue-100 text-blue-800" },
+  aprobado: { texto: "Aprobado", clase: "bg-green-100 text-green-800" },
+  devuelto: { texto: "Devuelto", clase: "bg-amber-100 text-amber-800" },
+};
+
+const EstadoRevision = ({ estado, observaciones }) => {
+  const info = ESTADOS_REVISION[estado] || ESTADOS_REVISION.aprobado;
+  return (
+    <div className="max-w-xs">
+      <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${info.clase}`}>
+        {info.texto}
+      </span>
+      {estado === "devuelto" && observaciones && (
+        <p className="text-xs text-amber-800 mt-1">{observaciones}</p>
+      )}
+    </div>
+  );
+};
+
+const AccionDescarga = ({ estado, url, nombre }) =>
+  !estado || estado === "aprobado" ? (
+    <BotonDescargar url={url} nombre={nombre} />
+  ) : (
+    <span className="text-xs text-gray-400">
+      {estado === "devuelto" ? "Corrija y vuelva a generar" : "Esperando revisión"}
+    </span>
+  );
+
 const BotonDescargar = ({ url, nombre }) => {
   const toast = useToast();
   const [bajando, setBajando] = useState(false);
@@ -335,7 +364,7 @@ const Protocolos = () => {
       />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <Tabla
-        columnas={["Código", "Tipo", "Comparecientes", "Generado", ""]}
+        columnas={["Código", "Tipo", "Comparecientes", "Generado", "Revisión", ""]}
         cargando={cargando}
         vacio="No hay protocolos generados"
         filas={filas.map((d) => {
@@ -362,8 +391,15 @@ const Protocolos = () => {
               <td className="px-4 py-2 whitespace-nowrap">
                 {formatearFecha(d.created_at)}
               </td>
+              <td className="px-4 py-2">
+                <EstadoRevision
+                  estado={d.estado_revision}
+                  observaciones={d.observaciones_revision}
+                />
+              </td>
               <td className="px-4 py-2 text-right">
-                <BotonDescargar
+                <AccionDescarga
+                  estado={d.estado_revision}
                   url={`/api/documents/download/${d.id}`}
                   nombre={`${d.codigo}.docx`}
                 />
@@ -399,7 +435,7 @@ const MinutasGeneradas = () => {
       />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <Tabla
-        columnas={["Código", "Tipo", "Comparecientes", "Generada", ""]}
+        columnas={["Código", "Tipo", "Comparecientes", "Generada", "Revisión", ""]}
         cargando={cargando}
         vacio="No hay minutas generadas"
         filas={filas.map((m) => (
@@ -412,8 +448,15 @@ const MinutasGeneradas = () => {
             <td className="px-4 py-2 whitespace-nowrap">
               {formatearFecha(m.created_at)}
             </td>
+            <td className="px-4 py-2">
+              <EstadoRevision
+                estado={m.estado_revision}
+                observaciones={m.observaciones_revision}
+              />
+            </td>
             <td className="px-4 py-2 text-right">
-              <BotonDescargar
+              <AccionDescarga
+                estado={m.estado_revision}
                 url={`/api/minutes/download/${m.id}`}
                 nombre={`${m.codigo}.docx`}
               />

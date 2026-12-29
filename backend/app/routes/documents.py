@@ -11,6 +11,7 @@ from app.schemas.document import GenerateMatrizRequest, GenerateMatrizResponse, 
 from app.middleware.auth import get_current_user
 from app.services.document_generator import generate_matriz_compraventa
 from app.services.archivo import codigo_protocolo, texto_de_busqueda, filtrar_busqueda
+from app.services.revision import verificar_descarga
 import os
 import logging
 
@@ -159,7 +160,7 @@ def generate_matriz(
         db.refresh(document)
 
         return {
-            "message": "Documento generado exitosamente",
+            "message": "Documento generado y enviado a revisión",
             "document_id": document.id,
             "protocol_number": request.numero_protocolo,
             "codigo": document.codigo,
@@ -203,17 +204,15 @@ def download_document(
     db: Session = Depends(get_db),
     current_user: SystemUser = Depends(get_current_user)
 ):
-    """Descargar documento generado — solo el usuario que lo generó puede descargarlo"""
-    document = db.query(Document).filter(
-        Document.id == document_id,
-        Document.generated_by == current_user.id
-    ).first()
+    """Descargar documento generado: su autor, cuando ya está aprobado, o un revisor."""
+    document = db.get(Document, document_id)
 
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Documento no encontrado"
         )
+    verificar_descarga(document.estado_revision, document.generated_by, current_user)
 
     if not os.path.exists(document.file_path):
         raise HTTPException(

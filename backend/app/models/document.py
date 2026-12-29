@@ -27,4 +27,9 @@ class Document(Base):
     contenido = Column(JSON, nullable=True)
     texto_busqueda = Column(Text, nullable=True)
 
+    # Revisión por otra persona antes de poder descargarlo (los anteriores al cambio quedan aprobados)
+    estado_revision = Column(String(20), nullable=False, default="en_revision", server_default="aprobado", index=True)
+    revisado_por = Column(Integer, ForeignKey("system_users.id", ondelete="SET NULL"), nullable=True)
+    revisado_en = Column(DateTime(timezone=True), nullable=True)
+    observaciones_revision = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

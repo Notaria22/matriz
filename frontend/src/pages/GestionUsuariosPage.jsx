@@ -194,6 +194,7 @@ const GestionUsuariosPage = () => {
       admin: "bg-red-100 text-red-800",
       lexdata: "bg-purple-100 text-purple-800",
       colaborador: "bg-teal-100 text-teal-800",
+      revisor: "bg-amber-100 text-amber-800",
       notaria: "bg-blue-100 text-blue-800",
     };
 
@@ -403,6 +404,7 @@ const GestionUsuariosPage = () => {
               <option value="notaria">Notaría</option>
               <option value="lexdata">Lexdata</option>
               <option value="colaborador">Colaborador externo</option>
+              <option value="revisor">Revisor</option>
               <option value="admin">Administrador</option>
             </select>
           </FormField>

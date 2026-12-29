@@ -16,6 +16,8 @@ security = HTTPBearer()
 RUTAS_COLABORADOR = re.compile(
     r"^/api/(auth/.*|registro/generar-token|registro/tokens(/[^/]+(/registro)?)?)$"
 )
+# El revisor solo revisa: ve la cola de documentos, los descarga para revisar y los aprueba o devuelve.
+RUTAS_REVISOR = re.compile(r"^/api/(auth/.*|revision/.*)$")
 MENSAJE_TERMINOS = "Debe aceptar los términos y condiciones de uso para continuar."
 
 
@@ -58,6 +60,11 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Su usuario solo puede crear y enviar enlaces de registro."
+        )
+    if user.rol.value == "revisor" and not RUTAS_REVISOR.match(ruta):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Su usuario solo puede revisar documentos."
         )
     if user.terminos_version != VERSION_TERMINOS and not ruta.startswith("/api/auth/"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MENSAJE_TERMINOS)

@@ -14,6 +14,7 @@ from app.services.minuta_generator import generate_minuta_compraventa
 from app.services.promesa_minuta_generator import generate_promesa_minuta_compraventa
 from app.services.poder_generator import generate_poder
 from app.services.archivo import siguiente_codigo, texto_de_busqueda, filtrar_busqueda
+from app.services.revision import verificar_descarga
 
 router = APIRouter(prefix="/minutes", tags=["minutes"])
 logger = logging.getLogger(__name__)
@@ -48,6 +49,15 @@ def descarga(minute: Minute) -> FileResponse:
     return FileResponse(path=minute.file_path, filename=f"{minute.codigo}.docx", media_type=DOCX)
 
 
+def enviada_a_revision(minute: Minute) -> dict:
+    return {
+        "message": "Minuta generada y enviada a revisión",
+        "id": minute.id,
+        "codigo": minute.codigo,
+        "estado_revision": minute.estado_revision,
+    }
+
+
 @router.post("/generate-minuta")
 async def generate_minuta(
     data: Dict[Any, Any],
@@ -71,7 +81,7 @@ async def generate_minuta(
             )
 
         new_minute = registrar_minuta(db, MinuteType.COMPRAVENTA_INMUEBLE, data, output_path, current_user)
-        return descarga(new_minute)
+        return enviada_a_revision(new_minute)
 
     except HTTPException:
         raise
@@ -108,6 +118,8 @@ async def list_minutes(
             "tipo": m.minute_type.value,
             "comparecientes": m.texto_busqueda or "",
             "created_at": m.created_at,
+            "estado_revision": m.estado_revision,
+            "observaciones_revision": m.observaciones_revision,
         }
         for m in minutas
     ]
@@ -140,17 +152,15 @@ async def download_minute(
     db: Session = Depends(get_db),
     current_user: SystemUser = Depends(get_current_user)
 ):
-    """Descargar una minuta"""
-    minute = db.query(Minute).filter(
-        Minute.id == minute_id,
-        Minute.created_by == current_user.id
-    ).first()
+    """Descargar una minuta: su autor, cuando ya está aprobada, o un revisor."""
+    minute = db.get(Minute, minute_id)
 
     if not minute:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Minuta no encontrada"
         )
+    verificar_descarga(minute.estado_revision, minute.created_by, current_user)
 
     if not os.path.exists(minute.file_path):
         raise HTTPException(
@@ -179,7 +189,7 @@ async def generate_promesa(
 
         # Bug corregido: usar MinuteType.PROMESA_COMPRAVENTA en lugar de COMPRAVENTA_INMUEBLE
         new_minute = registrar_minuta(db, MinuteType.PROMESA_COMPRAVENTA, data, output_path, current_user)
-        return descarga(new_minute)
+        return enviada_a_revision(new_minute)
 
     except HTTPException:
         raise
@@ -207,7 +217,7 @@ async def generate_poder_endpoint(
             )
 
         new_minute = registrar_minuta(db, MinuteType.PODERES, data, output_path, current_user)
-        return descarga(new_minute)
+        return enviada_a_revision(new_minute)
 
     except HTTPException:
         raise
