@@ -32,6 +32,8 @@ import {
   formatoFecha,
   nombreCampo,
 } from "../../../utils/camposIA";
+import { Navegacion, Tarjeta } from "./componentes";
+import { PasoConocimiento, PasoRedaccion } from "./PasosRedaccion";
 
 const INTERVALO_ACTUALIZACION = 3000;
 const PENDIENTES = ["recibido", "error"];
@@ -55,7 +57,7 @@ const claseInput = (error) =>
   }`;
 
 const pasoInicial = (t) => {
-  if (t.estado === "verificado") return 4;
+  if (t.estado === "verificado") return t.estado_redaccion ? 5 : 4;
   if (t.estado === "procesando" || t.estado === "con_errores") return 2;
   const pendientes = t.archivos.some((a) => PENDIENTES.includes(a.estado));
   if (t.estado === "analizado" && t.archivos.length && !pendientes) return 3;
@@ -68,7 +70,7 @@ const Indicador = ({ actual }) => (
       const numero = i + 1;
       const hecho = numero < actual;
       const activo = numero === actual;
-      const futuro = numero > 3;
+      const futuro = numero > 5;
       return (
         <li key={nombre} className="flex items-center">
           <div className="flex items-center gap-2">
@@ -95,36 +97,6 @@ const Indicador = ({ actual }) => (
       );
     })}
   </ol>
-);
-
-const Tarjeta = ({ titulo, descripcion, children }) => (
-  <section className="bg-white rounded-lg shadow-md">
-    <div className="border-b px-6 py-4">
-      <h2 className="text-lg font-semibold text-gray-900">{titulo}</h2>
-      {descripcion && <p className="text-sm text-gray-500 mt-0.5">{descripcion}</p>}
-    </div>
-    <div className="p-6">{children}</div>
-  </section>
-);
-
-const Navegacion = ({ anterior, siguiente, textoSiguiente = "Siguiente", deshabilitado, cargando, motivo }) => (
-  <div className="flex flex-wrap justify-between items-center gap-3 bg-white rounded-lg shadow-md px-6 py-4">
-    <div>
-      {anterior && (
-        <Button variant="secondary" onClick={anterior} icon={<ChevronLeft className="w-4 h-4" />}>
-          Anterior
-        </Button>
-      )}
-    </div>
-    <div className="flex items-center gap-3">
-      {motivo && <span className="text-sm text-gray-500">{motivo}</span>}
-      {siguiente && (
-        <Button onClick={siguiente} disabled={deshabilitado} loading={cargando}>
-          {textoSiguiente} <ChevronRight className="w-4 h-4 ml-1" />
-        </Button>
-      )}
-    </div>
-  </div>
 );
 
 const Requisito = ({ cumplido, obligatorio, children }) => (
@@ -772,24 +744,6 @@ const PasoVerificacion = ({ tramite, pasos, verificacion, editable, onGuardar })
   );
 };
 
-const PasoSiguientes = ({ verificacion, onReabrir, reabriendo }) => (
-  <Tarjeta titulo="Verificación completada">
-    <div className="flex items-start gap-3">
-      <CheckCircle2 className="w-6 h-6 text-green-600 flex-shrink-0" />
-      <div className="space-y-2 text-sm text-gray-700">
-        <p>
-          Verificado por <strong>{verificacion?.tramite?.verificado_por}</strong> el{" "}
-          {formatoFecha(verificacion?.tramite?.verificado_en)}.
-        </p>
-        <p>Los pasos 4 a 7 (conocimiento, redacción, revisión y documento) todavía están en construcción.</p>
-        <Button variant="secondary" size="sm" onClick={onReabrir} loading={reabriendo} icon={<RotateCcw className="w-4 h-4" />}>
-          Volver a la verificación
-        </Button>
-      </div>
-    </div>
-  </Tarjeta>
-);
-
 const TramiteIAPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -1016,7 +970,17 @@ const TramiteIAPage = () => {
         </>
       )}
 
-      {paso === 4 && <PasoSiguientes verificacion={verificacion} onReabrir={reabrir} reabriendo={avanzando} />}
+      {paso === 4 && (
+        <PasoConocimiento
+          id={id}
+          toast={toastRef.current}
+          onRedactar={() => setPaso(5)}
+          onReabrir={reabrir}
+          reabriendo={avanzando}
+        />
+      )}
+
+      {paso === 5 && <PasoRedaccion id={id} toast={toastRef.current} onVolver={() => setPaso(4)} />}
     </div>
   );
 };

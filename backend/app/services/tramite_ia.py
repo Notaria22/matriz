@@ -146,3 +146,137 @@ def eliminar_archivo_disco(archivo: TramiteArchivo) -> None:
         Path(archivo.ruta).unlink(missing_ok=True)
     except OSError:
         logger.warning("No se pudo borrar el archivo %s del disco", archivo.ruta)
+
+
+# --- Pasos 4 y 5: datos del protocolo y redacción ----------------------------------------
+
+PLANTILLA_POR_TRAMITE = {"matriz_compraventa": "matriz_compraventa"}
+SISTEMA_TRANSCRIBIR = (
+    "Eres un asistente de una notaría de Ecuador. Transcribe literalmente el texto de la minuta "
+    "de las imágenes: mismas palabras, números, tildes y puntuación, sin corregir ni resumir. "
+    "Separa los párrafos con una línea en blanco. Omite sellos, firmas y numeración de páginas. "
+    "Responde solo con la herramienta."
+)
+ESQUEMA_TRANSCRIPCION = {
+    "type": "object",
+    "properties": {"texto": {"type": "string", "description": "Texto completo de la minuta"}},
+    "required": ["texto"],
+}
+
+
+def archivo_minuta(tramite: TramiteIA) -> TramiteArchivo | None:
+    return next((a for a in tramite.archivos if (a.tipo_declarado or a.tipo_detectado) == "minuta"), None)
+
+
+def ultima_verificacion(tramite: TramiteIA) -> dict:
+    finales = [p for p in tramite.pasos if p.paso == "verificacion_final" and p.estado == "ok"]
+    return finales[-1].salida if finales else {}
+
+
+def _limpiar_texto(texto: str) -> str:
+    """Une las líneas de cada párrafo y deja un salto doble entre párrafos."""
+    parrafos = [" ".join(linea.strip() for linea in bloque.splitlines() if linea.strip())
+                for bloque in texto.replace("\r", "").split("\n\n")]
+    return "\n\n".join(p for p in parrafos if p)
+
+
+def texto_minuta(db: Session, tramite: TramiteIA, usuario: str, proveedor: str) -> str:
+    """Texto de la minuta: el del PDF si lo tiene; si es escaneada, la IA la transcribe una vez."""
+    archivo = archivo_minuta(tramite)
+    if archivo is None:
+        raise ErrorIA("El trámite no tiene minuta.")
+    pdf = leer_pdf(Path(archivo.ruta).read_bytes())
+    if pdf.tiene_texto:
+        return _limpiar_texto("\n\n".join(pdf.paginas))
+    previas = [p for p in tramite.pasos if p.archivo_id == archivo.id and p.paso == "transcripcion" and p.estado == "ok"]
+    if previas:
+        return previas[-1].salida["texto"]
+    from app.ia.cliente import invocar_estructurado
+
+    contenido = [{"image": {"format": "jpeg", "source": {"bytes": img}}} for img in pdf.imagenes_jpeg()]
+    llamada = invocar_estructurado(
+        modelo=modelo_para("extraer", proveedor), sistema=SISTEMA_TRANSCRIBIR, contenido=contenido,
+        herramienta="transcribir_minuta", descripcion="Devuelve el texto literal de la minuta.",
+        esquema=ESQUEMA_TRANSCRIPCION, max_tokens=8000,
+    )
+    llamada.datos["texto"] = _limpiar_texto(llamada.datos.get("texto") or "")
+    _registrar_paso(db, tramite.id, archivo.id, "transcripcion", llamada, usuario)
+    return llamada.datos["texto"]
+
+
+def prellenar_datos(tramite: TramiteIA, iniciales: str | None) -> dict:
+    """Primer borrador del formulario del paso 4 con lo que la IA encontró en la minuta."""
+    from datetime import date
+
+    from app.ia.consolidador import _documentos
+    from app.ia.normalizar import numero
+
+    minuta = next((d["datos"] for d in _documentos(tramite) if d["tipo"] == "minuta"), {})
+    valor = lambda clave: ((minuta.get(clave) or {}).get("valor") or "").strip()  # noqa: E731
+    cuantia = numero(valor("precio")) if valor("precio") else ""
+    return {
+        "numeroProtocolo": "",
+        "fechaEscritura": date.today().isoformat(),
+        "matrizador": iniciales or "",
+        "cuantia": cuantia if cuantia.replace(".", "", 1).isdigit() else "",
+        "notarioKey": "",
+        "notario": None,
+        "abogado": {"nombreAbogado": valor("abogado").upper(), "generoAbogado": "", "tipoMatricula": "cj",
+                    "provinciaAbogado": "", "numeroMatricula": valor("matricula_abogado")},
+        "especiales": {},
+    }
+
+
+def redactar_tramite(tramite_id: int, usuario: str) -> None:
+    """Se ejecuta en segundo plano: arma el contexto, pide la redacción y la valida."""
+    from datetime import datetime, timezone
+
+    from app.ia import redaccion
+    from app.ia.plantilla import cargar
+
+    db = SessionLocal()
+    try:
+        tramite = db.get(TramiteIA, tramite_id)
+        if tramite is None:
+            return
+        proveedor = proveedor_activo(db)
+        plantilla = cargar(PLANTILLA_POR_TRAMITE[tramite.tipo_tramite])
+        minuta = texto_minuta(db, tramite, usuario, proveedor)
+        db.commit()
+        contexto = redaccion.construir_contexto(tramite, tramite.datos_protocolo, ultima_verificacion(tramite), minuta)
+        falta = redaccion.faltantes(contexto, plantilla)
+        if falta:
+            raise redaccion.ErrorDatos("Faltan datos: " + ", ".join(falta))
+        llamada = redaccion.redactar(contexto, plantilla, modelo_para("redactar", proveedor))
+        validacion = redaccion.validar(llamada.datos, contexto, plantilla)
+        _registrar_paso(db, tramite.id, None, "redaccion", llamada, usuario)
+        tramite.borrador = {
+            "plantilla": plantilla.nombre,
+            "version_plantilla": plantilla.version,
+            "huella_plantilla": plantilla.huella,
+            "modelo": llamada.modelo,
+            "creado_en": datetime.now(timezone.utc).isoformat(),
+            "creado_por": usuario,
+            "documento": redaccion.armar_documento(llamada.datos, contexto),
+            "marcadores": contexto.marcadores,
+            "clausulas": [{"id": i, "compareciente": k} for i, k in contexto.clausulas],
+            "ajustes": {c.clave: c.ajustes for c in contexto.comparecientes if c.ajustes},
+            "notas": llamada.datos.get("notas") or "",
+            "validacion": validacion,
+        }
+        tramite.estado_redaccion = "lista" if validacion["ok"] else "con_observaciones"
+        db.commit()
+    except Exception as e:
+        es_esperado = isinstance(e, (ErrorIA, ErrorPDF, redaccion.ErrorDatos))
+        if not es_esperado:
+            logger.exception("Error inesperado redactando el trámite %s", tramite_id)
+        db.rollback()
+        db.add(TramitePaso(tramite_id=tramite_id, paso="redaccion", estado="error", version_prompt=VERSION_PROMPTS,
+                           error=str(e) if es_esperado else "Error inesperado al redactar. Intente de nuevo.",
+                           ejecutado_por=usuario))
+        tramite = db.get(TramiteIA, tramite_id)
+        if tramite is not None:
+            tramite.estado_redaccion = "error"
+        db.commit()
+    finally:
+        db.close()

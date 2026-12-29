@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.ia.cliente import PROVEEDORES, modelo_para, proveedor_configurado
+from app.ia import redaccion
 from app.ia.consolidador import consolidar
+from app.ia.plantilla import cargar as cargar_plantilla
 from app.ia.esquemas import TIPOS_DOCUMENTO
 from app.ia.pdf import ErrorPDF
 from app.ia.prompts import VERSION_PROMPTS
@@ -19,7 +21,8 @@ from app.models.tramite_ia import (
 )
 from app.services.comparecientes import buscar_party
 from app.services.tramite_ia import (
-    analizar_tramite, eliminar_archivo_disco, guardar_archivo, proveedor_activo, resumen_costos,
+    PLANTILLA_POR_TRAMITE, analizar_tramite, archivo_minuta, eliminar_archivo_disco, guardar_archivo,
+    prellenar_datos, proveedor_activo, redactar_tramite, resumen_costos, ultima_verificacion,
 )
 from app.utils.access_log import registrar_acceso
 
@@ -92,6 +95,7 @@ def _serializar(tramite: TramiteIA, usuario: SystemUser, con_pasos: bool = True)
         "creado_por": tramite.creado_por,
         "created_at": tramite.created_at,
         "verificado_en": tramite.verificado_en,
+        "estado_redaccion": tramite.estado_redaccion,
         "archivos": [{
             "id": a.id,
             "nombre": a.nombre_original,
@@ -177,7 +181,8 @@ def _configuracion(db: Session) -> dict:
             "id": p,
             "nombre": NOMBRES_PROVEEDOR[p],
             "configurado": proveedor_configurado(p),
-            "modelos": {"clasificar": modelo("clasificar", p), "extraer": modelo("extraer", p)},
+            "modelos": {"clasificar": modelo("clasificar", p), "extraer": modelo("extraer", p),
+                        "redactar": modelo("redactar", p)},
         } for p in PROVEEDORES],
         "historial": [{"proveedor": c.proveedor, "cambiado_por": c.cambiado_por, "cambiado_en": c.cambiado_en}
                       for c in cambios],
@@ -546,15 +551,195 @@ def reabrir_verificacion(
     db: Session = Depends(get_db),
     usuario: SystemUser = Depends(get_current_user),
 ):
-    """Mientras no existan los pasos 4 a 7, permite volver a corregir un trámite verificado."""
+    """Vuelve a la verificación de un trámite verificado; descarta la redacción si la había."""
     _verificar_acceso(usuario)
     tramite = _obtener(db, tramite_id)
     if tramite.estado != "verificado":
         raise HTTPException(status_code=400, detail="El trámite no está verificado.")
+    if tramite.estado_redaccion == "procesando":
+        raise HTTPException(status_code=409, detail="Se está redactando la matriz. Espere a que termine.")
     tramite.estado = "analizado"
     tramite.verificado_por = None
     tramite.verificado_en = None
+    # La redacción se hizo con los datos verificados: si se reabre la verificación, se descarta.
+    tramite.borrador = None
+    tramite.estado_redaccion = None
     registrar_acceso(db, usuario.username, "reabrir_ia", "tramites_ia", str(tramite.id), _ip(request))
     db.commit()
     db.refresh(tramite)
     return _serializar(tramite, usuario, con_pasos=False)
+
+
+# --- Pasos 4 y 5: datos del protocolo y redacción ------------------------------------------
+
+class GuardarDatosProtocolo(BaseModel):
+    datos: dict
+
+
+GENEROS = {"masculino", "femenino"}
+TIPOS_MATRICULA = {"cj", "colegio"}
+
+
+def _redaccion_editable(tramite: TramiteIA) -> None:
+    if tramite.estado != "verificado":
+        raise HTTPException(status_code=409, detail="Primero complete la verificación (paso 3).")
+    if tramite.estado_redaccion == "procesando":
+        raise HTTPException(status_code=409, detail="Se está redactando la matriz. Espere a que termine.")
+
+
+def _contexto(tramite: TramiteIA, datos: dict):
+    """Contexto para mostrar condiciones y faltantes; la minuta real se lee al redactar."""
+    minuta = "(minuta)" if archivo_minuta(tramite) else None
+    return redaccion.construir_contexto(tramite, datos, ultima_verificacion(tramite), minuta)
+
+
+def _vista_redaccion(tramite: TramiteIA, usuario: SystemUser) -> dict:
+    plantilla = cargar_plantilla(PLANTILLA_POR_TRAMITE[tramite.tipo_tramite])
+    datos = tramite.datos_protocolo or prellenar_datos(tramite, usuario.iniciales)
+    condiciones, falta = [], []
+    try:
+        contexto = _contexto(tramite, datos)
+        personas = {c.clave: c.datos["nombreCompleto"].strip() for c in contexto.comparecientes}
+        condiciones = [{
+            "id": i,
+            "compareciente": k,
+            "persona": personas.get(k, ""),
+            "condicion": plantilla.clausulas[i].condicion if i in plantilla.clausulas else "",
+        } for i, k in contexto.clausulas]
+        falta = redaccion.faltantes(contexto, plantilla) if tramite.datos_protocolo else []
+    except redaccion.ErrorDatos as e:
+        falta = [str(e)]
+    ordenados = redaccion.comparecientes_ordenados(tramite)
+    errores = [p for p in tramite.pasos if p.paso == "redaccion" and p.estado == "error"]
+    return {
+        "plantilla": {"nombre": plantilla.nombre, "version": plantilla.version},
+        "datos_protocolo": datos,
+        "guardado": tramite.datos_protocolo is not None,
+        "comparecientes": [{
+            "party_id": tc.party_id,
+            "clave": f"c{i}",
+            "rol": tc.rol,
+            "nombre": f"{tc.party.names} {tc.party.last_names}",
+            "estado_civil": tc.party.marital_status.value if tc.party.marital_status else "",
+        } for i, tc in enumerate(ordenados, start=1)],
+        "condiciones": condiciones,
+        "faltantes": falta,
+        "minuta": {"tiene_texto": bool(archivo_minuta(tramite) and archivo_minuta(tramite).tiene_texto)},
+        "estado_redaccion": tramite.estado_redaccion,
+        "borrador": tramite.borrador,
+        "error": errores[-1].error if errores and tramite.estado_redaccion == "error" else None,
+    }
+
+
+def _validar_datos_protocolo(datos: dict, tramite: TramiteIA) -> dict:
+    def texto(valor, maximo=300):
+        return str(valor or "").strip()[:maximo]
+
+    notario = datos.get("notario") or {}
+    abogado = datos.get("abogado") or {}
+    errores = []
+    if not texto(datos.get("numeroProtocolo")):
+        errores.append("Ingrese el número de protocolo.")
+    fecha = texto(datos.get("fechaEscritura"), 10)
+    try:
+        datetime.strptime(fecha, "%Y-%m-%d")
+    except ValueError:
+        errores.append("Ingrese la fecha de la escritura.")
+    try:
+        cuantia = float(datos.get("cuantia"))
+        if cuantia <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        errores.append("Ingrese la cuantía.")
+        cuantia = None
+    if not texto(notario.get("nombre")) or not texto(notario.get("titulo")):
+        errores.append("Seleccione el notario.")
+    if notario.get("suplente") and not texto(notario.get("accionPersonal")):
+        errores.append("Ingrese el número de acción de personal del notario suplente.")
+    if not texto(datos.get("matrizador")):
+        errores.append("Ingrese las iniciales del matrizador.")
+    if not texto(abogado.get("nombreAbogado")):
+        errores.append("Ingrese el nombre del abogado.")
+    if abogado.get("generoAbogado") not in GENEROS:
+        errores.append("Seleccione el género del abogado.")
+    if abogado.get("tipoMatricula") not in TIPOS_MATRICULA:
+        errores.append("Seleccione el tipo de matrícula del abogado.")
+    if not texto(abogado.get("numeroMatricula")):
+        errores.append("Ingrese el número de matrícula del abogado.")
+    if abogado.get("tipoMatricula") == "colegio" and not texto(abogado.get("provinciaAbogado")):
+        errores.append("Seleccione la provincia del colegio de abogados.")
+    if errores:
+        raise HTTPException(status_code=400, detail=errores[0])
+
+    ids = {str(tc.party_id) for tc in tramite.comparecientes}
+    especiales = {}
+    for party_id, opciones in (datos.get("especiales") or {}).items():
+        if party_id in ids and isinstance(opciones, dict):
+            especiales[party_id] = {k: (v if isinstance(v, bool) else texto(v)) for k, v in opciones.items()
+                                    if k in redaccion.ESPECIALES}
+    return {
+        "numeroProtocolo": texto(datos.get("numeroProtocolo"), 50),
+        "fechaEscritura": fecha,
+        "matrizador": texto(datos.get("matrizador"), 20),
+        "cuantia": f"{cuantia:.2f}",
+        "notarioKey": texto(datos.get("notarioKey"), 50),
+        "notario": {"nombre": texto(notario.get("nombre")), "titulo": texto(notario.get("titulo")),
+                    "suplente": bool(notario.get("suplente")),
+                    "accionPersonal": texto(notario.get("accionPersonal"), 50)},
+        "abogado": {"nombreAbogado": texto(abogado.get("nombreAbogado")), "generoAbogado": abogado["generoAbogado"],
+                    "tipoMatricula": abogado["tipoMatricula"], "numeroMatricula": texto(abogado.get("numeroMatricula"), 50),
+                    "provinciaAbogado": texto(abogado.get("provinciaAbogado"), 50)},
+        "especiales": especiales,
+    }
+
+
+@router.get("/{tramite_id}/redaccion")
+def ver_redaccion(tramite_id: int, db: Session = Depends(get_db), usuario: SystemUser = Depends(get_current_user)):
+    _verificar_acceso(usuario)
+    tramite = _obtener(db, tramite_id)
+    if tramite.estado != "verificado":
+        raise HTTPException(status_code=409, detail="Primero complete la verificación (paso 3).")
+    return _vista_redaccion(tramite, usuario)
+
+
+@router.put("/{tramite_id}/datos-protocolo")
+def guardar_datos_protocolo(tramite_id: int, cuerpo: GuardarDatosProtocolo, db: Session = Depends(get_db),
+                            usuario: SystemUser = Depends(get_current_user)):
+    _verificar_acceso(usuario)
+    tramite = _obtener(db, tramite_id)
+    _redaccion_editable(tramite)
+    nuevos = _validar_datos_protocolo(cuerpo.datos, tramite)
+    try:
+        _contexto(tramite, nuevos)
+    except redaccion.ErrorDatos as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if nuevos != tramite.datos_protocolo:
+        tramite.datos_protocolo = nuevos
+        # El borrador se redactó con los datos anteriores: se descarta.
+        tramite.borrador = None
+        tramite.estado_redaccion = None
+        db.commit()
+        db.refresh(tramite)
+    return _vista_redaccion(tramite, usuario)
+
+
+@router.post("/{tramite_id}/redactar", status_code=status.HTTP_202_ACCEPTED)
+def redactar(tramite_id: int, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db),
+             usuario: SystemUser = Depends(get_current_user)):
+    _verificar_acceso(usuario)
+    tramite = _obtener(db, tramite_id)
+    _redaccion_editable(tramite)
+    if not tramite.datos_protocolo:
+        raise HTTPException(status_code=400, detail="Guarde primero los datos del protocolo.")
+    plantilla = cargar_plantilla(PLANTILLA_POR_TRAMITE[tramite.tipo_tramite])
+    try:
+        falta = redaccion.faltantes(_contexto(tramite, tramite.datos_protocolo), plantilla)
+    except redaccion.ErrorDatos as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if falta:
+        raise HTTPException(status_code=400, detail="Faltan datos: " + ", ".join(falta))
+    tramite.estado_redaccion = "procesando"
+    registrar_acceso(db, usuario.username, "redactar_ia", "tramites_ia", str(tramite.id), _ip(request))
+    db.commit()
+    background_tasks.add_task(redactar_tramite, tramite.id, usuario.username)
+    return {"estado_redaccion": "procesando"}

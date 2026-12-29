@@ -34,11 +34,13 @@ class Settings(BaseSettings):
     OPENAI_RAZONAMIENTO: str = "low"
     OPENAI_MODELO_CLASIFICAR: str = "gpt-6-luna"
     OPENAI_MODELO_EXTRAER: str = "gpt-6.1-terra"
+    OPENAI_MODELO_REDACTAR: str = "gpt-6.2-sol"
     # Amazon Bedrock. Las credenciales se leen de AWS_ACCESS_KEY_ID y
     # AWS_SECRET_ACCESS_KEY directamente por boto3.
     AWS_REGION: str = "us-east-1"
     BEDROCK_MODELO_CLASIFICAR: str = "us.amazon.nova-2-lite-v1:0"
     BEDROCK_MODELO_EXTRAER: str = "us.amazon.nova-2-lite-v1:0"
+    BEDROCK_MODELO_REDACTAR: str = "us.amazon.nova-2-lite-v1:0"
     IA_MAX_MB: int = 20
     IA_MAX_PAGINAS: int = 60
 

@@ -80,7 +80,7 @@ const ProveedorIA = () => {
           <div key={p.id} className={p.id === config.proveedor ? "text-gray-900" : ""}>
             <span className="font-medium">{p.nombre}:</span>{" "}
             {p.configurado
-              ? `${p.modelos.clasificar || "sin modelo"} (clasificar) · ${p.modelos.extraer || "sin modelo"} (extraer)`
+              ? `${p.modelos.clasificar || "sin modelo"} (clasificar) · ${p.modelos.extraer || "sin modelo"} (extraer) · ${p.modelos.redactar || "sin modelo"} (redactar)`
               : "sin llave configurada"}
           </div>
         ))}

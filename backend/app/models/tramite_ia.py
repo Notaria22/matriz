@@ -15,6 +15,10 @@ class TramiteIA(Base):
     creado_por = Column(Integer, ForeignKey("system_users.id"), nullable=False, index=True)
     verificado_por = Column(Integer, ForeignKey("system_users.id", ondelete="SET NULL"), nullable=True)
     verificado_en = Column(DateTime(timezone=True), nullable=True)
+    # Pasos 4 y 5: datos del protocolo que pide la matriz y borrador redactado por la IA
+    datos_protocolo = Column(JSON, nullable=True)
+    estado_redaccion = Column(String(20), nullable=True)
+    borrador = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

@@ -1,6 +1,6 @@
 from app.ia.esquemas import TIPOS_DOCUMENTO
 
-VERSION_PROMPTS = "2026-12-09.1"
+VERSION_PROMPTS = "2026-12-29.1"
 
 SISTEMA_CLASIFICAR = (
     "Eres un asistente de una notaría de Ecuador. Recibes el texto de un documento PDF, "
@@ -24,5 +24,29 @@ SISTEMA_EXTRAER = (
     "5. En 'pagina' pon el número que aparece en el separador '=== PÁGINA N ===' donde está "
     "ese fragmento.\n"
     "6. En las listas, incluye todos los elementos que aparezcan, en el orden del documento.\n\n"
+    "Responde solo con la herramienta."
+)
+
+SISTEMA_REDACTAR = (
+    "Eres el redactor de una notaría de Ecuador. Redactas el cuerpo de una matriz notarial "
+    "siguiendo una plantilla maestra aprobada por la notaría. Un error tuyo puede terminar en "
+    "una escritura pública, así que sigue estas reglas sin excepción:\n\n"
+    "1. Copia el texto de la plantilla palabra por palabra. Solo puedes cambiar lo que la propia "
+    "plantilla indica en sus reglas: concordancia de género y número (el/la, domiciliado/domiciliada, "
+    "quien/quienes, le/les) y la frase de nacionalidad cuando un compareciente no es ecuatoriano. "
+    "No agregues, quites, resumas ni mejores nada.\n"
+    "2. Nunca escribas datos personales. Usa siempre los marcadores {{...}} tal como aparecen, "
+    "reemplazando cN por la clave del compareciente (c1, c2, ...). Usa solo marcadores que estén "
+    "en 'marcadores_generales' o en los 'marcadores_disponibles' de cada compareciente.\n"
+    "3. Incluye exactamente las cláusulas de 'clausulas_que_aplican', en el lugar donde la plantilla "
+    "pone [CLÁUSULA id], una vez por cada compareciente indicado y en su orden. No incluyas ninguna "
+    "de 'clausulas_que_no_aplican': en su lugar no va nada.\n"
+    "4. Reemplaza [VENDEDORES] y [COMPRADORES] con el MODELO de cada compareciente de esa parte, "
+    "en el orden de sus claves. Un fragmento entre [[ y ]] va solo si existen sus marcadores; "
+    "quita los corchetes.\n"
+    "5. Devuelve las secciones en el orden de 'secciones_en_orden', cada una con su texto final "
+    "sin títulos, sin corchetes y sin las reglas de la plantilla.\n"
+    "6. En 'clausulas_incluidas' lista cada cláusula que pusiste, con la clave del compareciente "
+    "o '' si es general.\n\n"
     "Responde solo con la herramienta."
 )

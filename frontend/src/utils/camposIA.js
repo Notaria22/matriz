@@ -18,6 +18,21 @@ export const PASOS = [
   "Documento",
 ];
 
+export const CLAUSULAS = {
+  accion_personal: "Acción de personal del notario suplente",
+  tercera_edad: "Intervención de adultos mayores (65 años o más)",
+  interprete: "Intérprete para quien no habla castellano",
+  discapacidad_intelectual: "Compareciente con discapacidad intelectual",
+  no_vidente_capacidad: "Compareciente no vidente (capacidad)",
+  abogado_judicatura: "Matrícula del abogado: Consejo de la Judicatura",
+  abogado_colegio: "Matrícula del abogado: Colegio de Abogados",
+  analfabeta: "No sabe leer ni escribir: huella y testigo",
+  no_vidente_lectura: "No vidente: lectura por persona de confianza",
+  lectura_no_vidente: "Cierre: conformidad después de la lectura al no vidente",
+  lectura_notario: "Cierre: el notario lee y explica el contenido",
+  lectura_comparecientes: "Cierre: los comparecientes leen el contenido",
+};
+
 export const ESTADOS_TRAMITE = {
   borrador: { texto: "Borrador", clase: "bg-gray-100 text-gray-700" },
   procesando: { texto: "Analizando…", clase: "bg-blue-100 text-blue-700" },
